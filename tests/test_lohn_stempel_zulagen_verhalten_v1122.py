@@ -272,15 +272,14 @@ console.log(JSON.stringify({
     assert abs(m["taggeldSum"] - (2 * 11.94 + 30)) < 1e-9, m
 
 
-# Befund (Rand von B #11/#12, schon in B_mutation.md als Beobachtung): der Rueckfallsatz in _kvTaggeldTag ist 11,71,
-# die Regel (KV_RULES_FALLBACK v3.9.785) sagt "11,71->11,94 ... Alt-Satz 11,71 war falsch". Wirkt nur, wenn rules ohne
-# taggeldAb6h ankommen; ausgezahlt wird laut Code ueber _ezEffTage/_ezSaetze (dort 11,94).
+# Befund 26.11. (Rand von B #11/#12): der Rueckfallsatz in _kvTaggeldTag war 11,71 (Alt-Satz 2025, falsch).
+# v3.9.1128 (Sebastian 27.11.): KEIN Ersatzwert mehr. Fehlt taggeldAb6h, liefert ein Tag >6h null und
+# _kvZulagenMonat keinen Betrag (taggeldSum null, satzFehlt true) - weder 11,71 noch 11,94. Vorher xfail-strict.
 @needs_node
-@pytest.mark.xfail(strict=True, reason="Befund 26.11.: _kvTaggeldTag-Rueckfall taggeldAb6h ist 11,71, Regel v3.9.785 sagt 11,94 (Alt-Satz falsch); _kvZulagenMonat([7]) ohne rules liefert 11,71")
-def test_b12_befund_rueckfallsatz_klein_ist_alt(index_html):
-    js = _kv_kern(index_html) + "console.log(JSON.stringify([_kvTaggeldTag(7,{}),_kvZulagenMonat([7],[],null).taggeldSum]));"
+def test_b12_befund_rueckfallsatz_klein_ohne_ersatzwert(index_html):
+    js = _kv_kern(index_html) + "console.log(JSON.stringify([_kvTaggeldTag(7,{}),_kvZulagenMonat([7],[],null).taggeldSum,_kvZulagenMonat([7],[],null).satzFehlt]));"
     r = _node(js)
-    assert r == [11.94, 11.94], r
+    assert r == [None, None, True], r
 
 
 # ── B #14  Zulagen-Saetze: Rueckfall klein/mittel/gross ─────────────────────

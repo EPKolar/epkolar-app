@@ -49,25 +49,27 @@ def test_beleg_im_kommentar(index_html):
 
 # ================================================================ Rechnung (node-eval)
 
-def test_entfernungszulage_menge_mal_1171(index_html, tmp_path):
+def test_entfernungszulage_ohne_satz_kein_ersatzwert(index_html, tmp_path):
+    """v3.9.1128 (Sebastian 27.11.): frueher pinnte dieser Test den festen Ersatzwert 11,71 (16 Tage = 187,36).
+    Jetzt: ohne hinterlegten Satz KEIN Betrag (null) - die App meldet: Kein Zulagensatz hinterlegt."""
     js = _fn(index_html, "_kvTaggeldTag") + "\n" \
          + _fn(index_html, "_kvZulagenMonat") + """
 var out=[];
-out.push(_kvTaggeldTag(7.5,{}));   // >6h  -> 11,71
+out.push(_kvTaggeldTag(7.5,{}));   // >6h, kein Satz -> null (kein Ersatzwert)
 out.push(_kvTaggeldTag(6.0,{}));   // exakt 6h -> 0 (strikt >6)
 out.push(_kvTaggeldTag(0,{}));     // kein Tag -> 0
-// Menge x Satz: 16 qualifizierte Tage (Riedmann Juni 2026, real: 16 Tage >6h, kein Tag >11h)
 var tage=[];for(var i=0;i<16;i++)tage.push(7.5);
 var z=_kvZulagenMonat(tage,0,{});
-out.push(Math.round(z.taggeldSum*100)/100);
+out.push(z.taggeldSum);
 out.push(z.tage6);
 out.push(z.tage11);
+out.push(z.satzFehlt);
 console.log(JSON.stringify(out));
 """
     got = _node(tmp_path, js, "ez.js")
-    assert got == "[11.71,0,0,187.36,16,0]", (
-        "Entfernungszulage rechnet nicht Menge x 11,71. Erwartet Tag=11,71, 6,0h=0, "
-        "16 Tage=187,36 EUR (Lohnzettel-Gegenrechnung), tage6=16, tage11=0. Bekommen: " + got)
+    assert got == "[null,0,0,null,16,0,true]", (
+        "Ohne Satz darf kein Betrag entstehen (kein 11,71/11,94-Ersatz). Erwartet Tag=null, 6,0h=0, "
+        "16 Tage: taggeldSum=null, tage6=16, tage11=0, satzFehlt=true. Bekommen: " + got)
 
 
 # ================================================================ Label
