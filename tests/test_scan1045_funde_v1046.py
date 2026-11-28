@@ -111,7 +111,10 @@ def test_graue_und_rote_texte(index_html):
     assert '{fontSize:13,fontWeight:700,color:V.dm}}, "Personal")' in index_html
     assert '{fontSize:13,fontWeight:700,color:V.dm}}, "Material")' in index_html
     assert "{fontSize:14,fontWeight:600,color:V.dm}}, search?('Keine Treffer" in index_html
-    assert 'borderColor:_lesbar("#ef4444"),color:_lesbar("#ef4444")}}, _ikVw("dokument","PDF-Report")' in index_html
+    # v3.9.1134 (A55 L9, GF 28./29.11.2026 Punkt 1): PDF-Report ist kein Gefahr-Knopf -> neutral wie der Export-Knopf daneben;
+    # der rote Text (hier frueher gepinnt) war der CI-Ausreisser. Lesbarkeit bleibt: bsS() nutzt die Textfarbe.
+    assert 'style: {...bsS(),padding:"4px 10px",fontSize:UI.fMeta}}, _ikVw("dokument","PDF-Report")' in index_html
+    assert 'borderColor:_lesbar("#ef4444"),color:_lesbar("#ef4444")}}, _ikVw("dokument","PDF-Report")' not in index_html
 
 
 # ── 6 / 16 Dispo ─────────────────────────────────────────────────────────

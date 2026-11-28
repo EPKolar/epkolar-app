@@ -42,7 +42,9 @@ def _schnitt(q, a, e):
 
 def _block(q):
     a = "const ABW_MON_TYP={"
-    e = 'Abwesenheitstage (Arbeitstage)")));\r\n}'  # schliessende Klammer auf eigener Zeile (Riegel test_hook_order_static)
+    # v3.9.1134 (A55 M9, GF 28./29.11.): die Legende nennt jetzt den Monat und "inkl. beantragt" - nur der Text am Blockende
+    # aendert sich, der Anker bleibt das Ende der Legende von AbwMonatAlle.
+    e = '(Arbeitstage, inkl. beantragt)")));\r\n}'  # schliessende Klammer auf eigener Zeile (Riegel test_hook_order_static)
     return _schnitt(q, a, e)
 
 
