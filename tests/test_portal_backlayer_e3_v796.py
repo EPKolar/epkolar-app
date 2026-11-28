@@ -99,6 +99,9 @@ _TRAEGER = {
     # Portal-/Panel-Tabs - Zurueck geht auf den Mount-Default
     "ChefDashboard": 1,
     "VBueroExport": 1,
+    # v3.9.1144 GF 29.11.2026 (Entscheidung 2, Befund N4): das neue Buero-Portal bekommt denselben
+    # Griff wie das alte VBueroExport (Mount-Default, Riegel in test_bueroportal_zurueck_v1144.py)
+    "BueroPortalNeu": 1,
     # AdminPanel traegt BEIDE Griffe: Detail-Auswahl UND Admin-Tab (E1)
     "AdminPanel": 2,
     # Modal - Zurueck schliesst den PDF-Betrachter
