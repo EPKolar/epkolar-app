@@ -67,9 +67,13 @@ def test_m10a_handy_rollt_zum_detail(src):
     a = src.index("function MitarbeiterView(")
     b = src.index("\nfunction ", a + 10)
     k = src[a:b]
-    assert "{ref:_maDetRef,'data-ma-detail':\"1\"}" in k
-    m = re.search(r"_react\.useEffect\.call\(void 0, \(\)=>\{if\(!sel\|\|!isMob\)return;const el=_maDetRef\.current;.*?scrollIntoView\(\{block:\"start\"", k)
-    assert m, "kein scrollIntoView nach setSel"
+    # Pin nachgezogen 3.9.1142 (A55-Live 1138): der Sprung landete am Geraet zu tief und das Detail war rechts
+    # abgeschnitten. Die Huelle traegt jetzt minWidth 0, der Sprung laeuft ueber _maDetSprung (Ziel aus der
+    # sichtbaren Oberkante + einmal nachrichten). "Nach dem Tipp zum Detail rollen" bleibt; Browser-Messung:
+    # tests/test_folge_1142.py.
+    assert "{ref:_maDetRef,'data-ma-detail':\"1\",style:{minWidth:0}}" in k
+    m = re.search(r"_react\.useEffect\.call\(void 0, \(\)=>\{if\(!sel\|\|!isMob\)return;const el=_maDetRef\.current;if\(!el\)return;return _maDetSprung\(el\);", k)
+    assert m, "kein Sprung zum Detail nach setSel"
     assert "},[sel]);" in k[m.start():m.start() + 400]
 
 

@@ -262,7 +262,10 @@ def test_abwesenheit_typknoepfe_ikonen_und_markengruen(index_html):
 
 def test_abwesenheit_hinweis_neutral_und_antraege_ehrlich(index_html):
     assert '"Klicke auf die Tage für: "' not in index_html
-    assert '"Tipp auf einen Tag trägt ein: "' in index_html
+    # Pin nachgezogen 3.9.1142: seit 1137 traegt ein Tipp nicht mehr sofort ein, sondern oeffnet eine Rueckfrage.
+    # Die Zeile bleibt (neutral, CI v1016), nur der Wortlaut folgt dem Verhalten.
+    assert '"Tipp auf einen Tag trägt ein: "' not in index_html
+    assert '"Tipp auf einen Tag → Rückfrage für: "' in index_html
     assert '" (?)"' not in nur_code(index_html)
     assert '(pendingUnklar?" (mind. "+pendingGesamt+")":" ("+pendingGesamt+")")' in index_html
 
