@@ -42,9 +42,12 @@ def _var(src, kopf):
 
 
 # ── 1 Arbeitstage = verschiedene Tage ───────────────────────────────────────
+# v3.9.1135 A55 M4 (GF 28./29.11.2026 Punkt 2): die Kachel heisst "Arbeitstage KW" und zaehlt die verschiedenen Tage
+# der gezeigten KW (_vzKwKacheln: tg[dt]=1 -> Object.keys(tg).length). Distinct bleibt gesichert.
 def pruef_arbeitstage(src):
     return ("const uniqueDays=new Set(pe.map(e=>e.datum||e.date).filter(Boolean)).size;" in src
-            and "\"Arbeitstage\"), React.createElement('div', { style: {fontSize:22,fontWeight:800}}, uniqueDays)" in src)
+            and "tg[dt]=1;" in src and "tage:Object.keys(tg).length" in src
+            and "\"Arbeitstage KW\"), React.createElement('div', { style: {fontSize:22,fontWeight:800}}, _vzKw.tage)" in src)
 
 
 def test_1_arbeitstage_zaehlt_verschiedene_tage(index_html, node_exe):
@@ -56,7 +59,7 @@ def test_1_arbeitstage_zaehlt_verschiedene_tage(index_html, node_exe):
 
 
 def test_1_umkehr_eintraege_statt_tage(index_html):
-    kaputt = index_html.replace("}, uniqueDays)),", "}, pe.length)),", 1)
+    kaputt = index_html.replace("}, _vzKw.tage)),", "}, _vzKw.eintraege)),", 1)
     assert kaputt != index_html and not pruef_arbeitstage(kaputt)
 
 

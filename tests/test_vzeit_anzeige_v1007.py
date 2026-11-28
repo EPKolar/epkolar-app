@@ -23,9 +23,12 @@ def test_vzeit_zeigt_keine_punktstunden_mehr(index_html):
 
 def test_stunden_gesamt_ueber_die_eine_quelle(index_html):
     v = _vzeit(index_html)
-    i = v.find('"Stunden gesamt"')
+    # v3.9.1135 A55 M4 (GF 28./29.11.2026 Punkt 2): die Kachel zeigt die gewaehlte KW; das Projekt-Total steht
+    # klein darunter ("Projekt gesamt") - beide weiter ueber die eine Quelle fmtStd.
+    i = v.find('"Stunden KW "')
     assert i != -1
-    assert 'fmtStd(totalH), " h")' in v[i:i + 300]  # Paket 13 (GF 24.11.2026): Stunden-Anzeige zentral ueber fmtStd (genau zwei Nachkommastellen, Komma, leer bleibt leer) - Pin bewusst nachgezogen
+    assert 'fmtStd(_vzKw.stunden), " h")' in v[i:i + 400]
+    assert '"Projekt gesamt: ", fmtStd(totalH), " h")' in v[i:i + 600]  # Paket 13 (GF 24.11.2026): Stunden-Anzeige zentral ueber fmtStd (genau zwei Nachkommastellen, Komma, leer bleibt leer) - Pin bewusst nachgezogen
 
 
 def test_kein_blau_als_auswahl_oder_ziffer(index_html):

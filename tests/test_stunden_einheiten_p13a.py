@@ -106,6 +106,7 @@ STUNDEN_AUFRUFE = {
     'fmtStd(todayH)': 1,
     'fmtStd(total)': 1,
     'fmtStd(totalH)': 4,
+    'fmtStd(_vzKw.stunden)': 1,  # v3.9.1135 A55 M4 (GF 28./29.11.): Projekt > Zeiten, Stunden-Kachel der gezeigten KW
     'fmtStd(v)': 4,
     'fmtStd(w.hours)': 1,
     'fmtStd(wSum)': 1,
@@ -145,7 +146,7 @@ def test_nur_stunden_aufrufe(index_html):
     neu = {k: v for k, v in ist.items() if STUNDEN_AUFRUFE.get(k) != v}
     weg = {k: v for k, v in STUNDEN_AUFRUFE.items() if ist.get(k) != v}
     assert not neu and not weg, ("neu/geaendert", neu, "fehlt", weg)
-    assert sum(ist.values()) == 141  # 140 aus Paket 13a + 1 Summe aus Paket 14
+    assert sum(ist.values()) == 142  # 140 aus Paket 13a + 1 Summe aus Paket 14 + 1 KW-Kachel v3.9.1135
 
 
 def test_umkehrprobe_km_waere_rot(index_html):
