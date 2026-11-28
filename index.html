@@ -4004,6 +4004,25 @@ function _epkLogErrorThrottled(body){
     }
   }catch(e){console.warn('[silent-log]',e&&e.message||e);}
 }
+/* v3.9.1146 Versionsmessung (GF 29.11. "2 ja" = Vorschlag A, epk-entwurf-versionsmessung-2026-11-29.md): hoechstens EINE activity_log-Zeile app_start je Benutzer+Sitzung+Version+UTC-Tag, beim Start (App-useEffect nach dem Anmelden) und beim Zurueckholen (visibilitychange). details NUR ver, geraet (Klasse Android/iOS/Windows/macOS/Linux/sonst), pwa (ja/nein), sid (erste 8 Zeichen der vorhandenen session_id aus dem Token) - KEIN User-Agent, KEINE IP, keine neue Geraete-ID; die Rolle ergibt sich per Join users.role. Doppelsperre: localStorage epk_verlog (erst nach Erfolg gesetzt) + window.__EPK_VERLOG (sofort, gilt auch ohne localStorage und waehrend der Antwort aussteht). return=minimal ist Pflicht: activity_log_select ist staff-only (v3.9.355/1145). Jeder Fehler wird geschluckt, die App laeuft weiter; offline wird nichts geschrieben und beim naechsten Zurueckholen nachgeholt (bewusst keine SyncQueue). Zaehlt in "In der App aktiv" und "Aktionen (7T)" mit (GF "3 ja"). */
+function _epkVersionMelden(art,user){
+  try{
+    if(typeof _authToken==='undefined'||!_authToken||!_isJwtShape(_authToken)||!navigator.onLine)return;
+    const u=user||window._curUser();if(!u||!u.id)return;
+    let sid="";try{const _p=_authToken.split(".")[1].replace(/-/g,"+").replace(/_/g,"/");sid=String(JSON.parse(atob(_p+"===".slice((_p.length+3)%4))).session_id||"").slice(0,8);}catch(_s){}
+    const key=String(u.id)+"|"+sid+"|"+APP_VERSION+"|"+new Date().toISOString().slice(0,10);
+    let alt="";try{alt=localStorage.getItem("epk_verlog")||"";}catch(_l){}
+    if(alt===key||window.__EPK_VERLOG===key)return;
+    window.__EPK_VERLOG=key;
+    const ua=String(navigator.userAgent||"");
+    const geraet=/Android/.test(ua)?"Android":/iPhone|iPad|iPod/.test(ua)?"iOS":/Windows/.test(ua)?"Windows":/Mac OS/.test(ua)?"macOS":/Linux/.test(ua)?"Linux":"sonst";
+    let pwa=false;try{pwa=!!((window.matchMedia&&window.matchMedia("(display-mode: standalone)").matches)||navigator.standalone===true);}catch(_m){}
+    fetch(SB_REST+"/activity_log",_fT({method:"POST",headers:_sbWH("return=minimal"),body:JSON.stringify({user_id:String(u.id),action:"app_start",entity_type:"system",entity_id:art==="resume"?"resume":"start",details:JSON.stringify({ver:APP_VERSION,geraet:geraet,pwa:pwa,sid:sid})})},10000))
+      .then(r=>{if(r&&r.ok){try{localStorage.setItem("epk_verlog",key);}catch(_w){}}else if(window.__EPK_VERLOG===key)window.__EPK_VERLOG="";})
+      .catch(()=>{if(window.__EPK_VERLOG===key)window.__EPK_VERLOG="";});
+  }catch(_e){try{window.__EPK_VERLOG="";}catch(_c){}/* fetch warf synchron: Sperre im Speicher loesen, sonst bis zum Neuladen kein neuer Versuch */}
+}
+document.addEventListener("visibilitychange",()=>{try{if(document.visibilityState==="visible")_epkVersionMelden("resume");}catch(_v){}});/* v3.9.1146 Versionsmessung: Zurueckholen; die Sperre laesst nur Tageswechsel/neue Version/neue Sitzung durch */
 // v3.5.100 Unified Error-Handler — kombiniert Debug-Overlay + activity_log Telemetrie + User-Toast
 window.onerror=function(msg,src,line,col,err){
   const stack=_optionalChain([err, 'optionalAccess', _2 => _2.stack, 'optionalAccess', _3 => _3.split, 'call', _4 => _4('\n'), 'access', _5 => _5.slice, 'call', _6 => _6(0,3), 'access', _7 => _7.join, 'call', _8 => _8('\n')]);
@@ -9428,6 +9447,7 @@ function MonteurTafel(props){
   // v3.8.29 Last-Sync-Tick: forciert 30s-Re-Render für die "⏱ vor X Min"-Anzeige im Top-Bar
   const [_lsTick,_setLsTick]=_react.useState.call(void 0, 0);
   _react.useEffect.call(void 0, ()=>{const iv=setInterval(()=>_setLsTick(t=>t+1),30000);return ()=>clearInterval(iv);},[]);
+  _react.useEffect.call(void 0, ()=>{if(curUser&&curUser.id)_epkVersionMelden("start",curUser);},[curUser&&curUser.id]);/* v3.9.1146 Versionsmessung: Start - deckt Auto-Login, ODB-/localStorage-Rueckfall und Passwort-Login ab; hoechstens 1 Zeile je Tag (Sperre in _epkVersionMelden) */
   const [openP,setOpenP]=_react.useState.call(void 0, null);
   const [projects,setProjects]=_react.useState.call(void 0, INIT_PROJECTS);
   const [entries,setEntries]=_react.useState.call(void 0, []);
