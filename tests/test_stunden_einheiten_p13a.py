@@ -37,7 +37,7 @@ STUNDEN_AUFRUFE = {
     '_absH(rest,1)': 4,
     '_absH(resturlaub(m),1)': 1,
     '_absH(resturlaub(sel),1)': 2,
-    '_absH(stdVonTag(d,_wocheOf(sel)),1)': 2,
+    '_absH(stdVonTag(d,_wocheOf(sel)),1)': 3,  # v3.9.1137 GF Punkt 4a: Blatt vor dem Eintragen zeigt die Stunden des Tages (nur Anzeige)
     '_absH(total,1)': 2,
     '_absH(valH,1)': 1,
     '_absH(ys.krankenstandStd,1)': 2,
@@ -146,7 +146,7 @@ def test_nur_stunden_aufrufe(index_html):
     neu = {k: v for k, v in ist.items() if STUNDEN_AUFRUFE.get(k) != v}
     weg = {k: v for k, v in STUNDEN_AUFRUFE.items() if ist.get(k) != v}
     assert not neu and not weg, ("neu/geaendert", neu, "fehlt", weg)
-    assert sum(ist.values()) == 142  # 140 aus Paket 13a + 1 Summe aus Paket 14 + 1 KW-Kachel v3.9.1135
+    assert sum(ist.values()) == 143  # 140 aus Paket 13a + 1 Summe aus Paket 14 + 1 KW-Kachel v3.9.1135 + 1 Abwesenheits-Blatt v3.9.1137
 
 
 def test_umkehrprobe_km_waere_rot(index_html):
