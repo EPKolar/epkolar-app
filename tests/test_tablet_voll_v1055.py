@@ -96,7 +96,9 @@ def test_flotte_verdrahtung(index_html):
     assert "const _infoModus=!_selRow?'':_fzInfoModus(isMob,_selPosOk,_kartenH);" in index_html
     assert "_popRef.current.options.maxHeight=_fzPopupMaxH(map.getSize().y);" in index_html
     assert "map.panBy([-d.dx,-d.dy])" in index_html
-    assert "(st.loaded&&!showEmpty&&fahrzeuge.length&&!_infoModus)?h('div',{'aria-live':'polite'" in index_html
+    # v3.9.1134 A55 L7 (GF 28./29.11.2026 Punkt 1): der GPS-Zaehler erscheint nur noch, wenn es Tracker gibt (sonst lag er
+    # unter dem Leer-Fenster) - die Info-Modus-Bedingung bleibt unveraendert in derselben Kette.
+    assert "(st.loaded&&!showEmpty&&fahrzeuge.length&&trackerFz.length>0/* v3.9.1134 A55 L7: ohne Tracker liegt der Zaehler unter dem Leer-Fenster */&&!_infoModus)?h('div',{'aria-live':'polite'" in index_html
     # autoPan bleibt aus (sonst liefe die Karte bei jedem Poll unter dem Finger weg)
     assert "L.popup({closeButton:false,autoPan:false," in index_html
 
