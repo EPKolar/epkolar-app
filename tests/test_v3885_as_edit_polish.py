@@ -6,14 +6,18 @@ INDEX = Path(__file__).parent.parent / 'index.html'
 
 
 def test_time_input_mobile_full_width():
-    """X: Mindestens 2x width:isMob?"100%":90 (Time-Input Mobile-Full-Width)."""
+    """X: Termin-Uhrzeit am Handy (Bestaetigt + Vorschlag).
+
+    v3.9.1136 (A55 M5, GF 28./29.11.2026 Punkt 3, nur Layout): die Uhrzeit war am Handy 100 % breit, steht aber
+    NEBEN dem Datum (display:flex) und drueckte das Datum auf seine Mindestbreite (gemessen 150 px). Jetzt feste
+    110 px + flexShrink:0, das Datum bekommt den Rest. Der alte Pin (2x width:isMob?"100%":90) ist damit bewusst
+    umgekehrt; Werte/Schreibweg belegt tests/test_as_termin_layout_v1136.py.
+    """
     text = INDEX.read_text(encoding='utf-8')
-    pattern = r'width\s*:\s*isMob\s*\?\s*"100%"\s*:\s*90'
-    matches = re.findall(pattern, text)
-    assert len(matches) >= 2, (
-        'v3.8.85 Polish-X Regression: AS-Edit Time-Input braucht mindestens '
-        f'2x width:isMob?"100%":90 — gefunden: {len(matches)}.'
-    )
+    neu = re.findall(r'width:isMob\?110:90,flexShrink:0', text)
+    assert len(neu) >= 2, f'AS-Termin-Uhrzeit: 2x width:isMob?110:90,flexShrink:0 erwartet, gefunden {len(neu)}'
+    alt = re.findall(r'width\s*:\s*isMob\s*\?\s*"100%"\s*:\s*90', text)
+    assert len(alt) == 0, f'alte Handy-Vollbreite der Uhrzeit noch {len(alt)}x da'
 
 
 def test_signature_grid_mobile_stack():
