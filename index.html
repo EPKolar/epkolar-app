@@ -7921,6 +7921,160 @@ function SpeechWrap({children,value,onChange,style}){
   return (React.createElement('div', { style: {display:"flex",gap:6,alignItems:"flex-start",...(style||{})}}, React.createElement('div', { style: {flex:1}}, children), React.createElement(MicBtn, { onText: t=>onChange(valRef.current?(valRef.current+" "+t):t)} )));
 }
 
+/* ═══════════ v3.9.1140 KI-HILFE (BETA) - Stufe 1 "App lernen" ═══════════
+   Bedienungshilfe fuer alle Rollen. Der Worker (eigenes Repo C:/repos/epk-ki-agent, Cloudflare Free-Plan) kennt nur die
+   Oberflaechentexte der App je Rolle, KEINE Geschaeftsdaten. Gesendet wird nur die Frage + das Sitzungs-Token (Pruefung
+   am Worker); Namen/Telefon/E-Mail werden am Worker vor dem Modell entfernt. Kein Speichern des Verlaufs am Geraet.
+   AUS, solange KI_AGENT_URL leer ist: dann gibt es weder Knopf noch Abruf (1140 ist ohne Worker gefahrlos).
+   Einschalten (erst nach Deploy des Workers, je Schritt Ja des Inhabers):
+     1. KI_AGENT_URL auf die Worker-Adresse setzen (https://..., ohne Schraegstrich am Ende)
+     2. CSP connect-src um GENAU diese Herkunft ergaenzen (Zeile 8) - siehe C:/repos/epk-ki-agent-STUFE1-2026-11-29.md
+   Rueckweg: KI_AGENT_URL wieder "" -> Knopf weg. */
+var KI_AGENT_URL="";
+var KI_HINWEIS_PRIVAT="Die KI bekommt keine Namen oder Kundendaten.";
+var KI_MELDUNG_KONTINGENT="KI-Kontingent für heute aufgebraucht – bitte später wieder versuchen.";
+var KI_MELDUNG_STOERUNG="Die KI-Hilfe ist gerade nicht erreichbar – bitte später nochmal versuchen. Die App funktioniert normal weiter.";
+var KI_MELDUNG_ANMELDUNG="Anmeldung abgelaufen – bitte neu anmelden, dann geht die KI-Hilfe wieder.";
+var KI_MELDUNG_OFFLINE="Ohne Netz ist die KI-Hilfe nicht verfügbar. Die App funktioniert normal weiter.";
+Object.assign(IKON,{sprechblase:["M21 11.5a8.4 8.4 0 0 1-9 8.4 8.6 8.6 0 0 1-3.8-.9L3 20.5l1.5-4.6A8.4 8.4 0 1 1 21 11.5Z","M8.5 11.5h.01","M12 11.5h.01","M15.5 11.5h.01"]});
+function _kiAn(){return typeof KI_AGENT_URL==="string"&&/^https:\/\/[A-Za-z0-9.-]+(:\d+)?(\/[A-Za-z0-9._~\/-]*)?$/.test(KI_AGENT_URL);}
+/* Token NUR lesen - ueber den bestehenden Kopf-Helfer _sbH (kein eigener Auth-Weg). Ohne Benutzer-JWT kein Abruf. */
+function _kiToken(){
+  try{var h=_sbH();var a=String((h&&h.Authorization)||"");var t=a.replace(/^Bearer\s+/,"");
+    if(!t||t===SUPABASE_KEY||!_isJwtShape(t))return "";return t;}catch(e){return "";}
+}
+/* SSE-Zerleger: liefert je "data:"-Zeile das JSON-Objekt; Rest bleibt im Puffer. */
+function _kiSseTeile(puffer){
+  var aus=[];var i;
+  while((i=puffer.indexOf("\n\n"))>=0){
+    var block=puffer.slice(0,i);puffer=puffer.slice(i+2);
+    block.split("\n").forEach(function(z){z=z.trim();if(z.indexOf("data:")!==0)return;var d=z.slice(5).trim();if(!d)return;try{aus.push(JSON.parse(d));}catch(e){}});
+  }
+  return {teile:aus,rest:puffer};
+}
+/* Eine Frage stellen. onText(gesamtText) wird beim Streamen laufend gerufen. Ergebnis: {text,quellen,art} - art: ok|kontingent|fehler|anmeldung */
+async function _kiFragen(frage,neu,onText,signal){
+  var tok=_kiToken();
+  if(!tok)return {art:"anmeldung",text:KI_MELDUNG_ANMELDUNG,quellen:[]};
+  if(typeof navigator!=="undefined"&&navigator.onLine===false)return {art:"fehler",text:KI_MELDUNG_OFFLINE,quellen:[]};
+  var r;
+  try{
+    r=await fetch(KI_AGENT_URL.replace(/\/+$/,"")+"/chat",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+tok},body:JSON.stringify({frage:frage,neu:!!neu}),signal:signal,credentials:"omit",cache:"no-store"});
+  }catch(e){return {art:"fehler",text:KI_MELDUNG_STOERUNG,quellen:[]};}
+  if(r.status===401)return {art:"anmeldung",text:KI_MELDUNG_ANMELDUNG,quellen:[]};
+  if(!r.ok)return {art:"fehler",text:KI_MELDUNG_STOERUNG,quellen:[]};
+  var ct=String(r.headers.get("Content-Type")||"");
+  if(ct.indexOf("text/event-stream")<0){
+    var j=null;try{j=await r.json();}catch(e){j=null;}
+    if(!j)return {art:"fehler",text:KI_MELDUNG_STOERUNG,quellen:[]};
+    if(j.kontingent)return {art:"kontingent",text:String(j.text||KI_MELDUNG_KONTINGENT),quellen:[]};
+    if(j.fehler)return {art:"fehler",text:String(j.text||KI_MELDUNG_STOERUNG),quellen:[]};
+    return {art:"ok",text:String(j.text||""),quellen:Array.isArray(j.quellen)?j.quellen:[]};
+  }
+  var text="",quellen=[],art="ok",ende=null;
+  try{
+    var rd=r.body.getReader();var dec=new TextDecoder();var puffer="";
+    for(;;){
+      var st=await rd.read();
+      if(st.value)puffer+=dec.decode(st.value,{stream:true});
+      var zr=_kiSseTeile(puffer);puffer=zr.rest;
+      zr.teile.forEach(function(o){
+        if(typeof o.t==="string"){text+=o.t;if(onText)onText(text);}
+        else if(o.fertig){quellen=Array.isArray(o.quellen)?o.quellen:[];}
+        else if(o.kontingent){art="kontingent";ende=String(o.text||KI_MELDUNG_KONTINGENT);}
+        else if(o.fehler){art="fehler";ende=String(o.text||KI_MELDUNG_STOERUNG);}
+      });
+      if(st.done)break;
+    }
+  }catch(e){if(!text)return {art:"fehler",text:KI_MELDUNG_STOERUNG,quellen:[]};}
+  if(art!=="ok")return {art:art,text:ende,quellen:[],teil:text};
+  return {art:"ok",text:text,quellen:quellen};
+}
+function KiHilfe({curUser,isMob}){
+  const [offen,setOffen]=_react.useState.call(void 0, false);
+  const [verlauf,setVerlauf]=_react.useState.call(void 0, []);
+  const [eingabe,setEingabe]=_react.useState.call(void 0, "");
+  const [laeuft,setLaeuft]=_react.useState.call(void 0, false);
+  const [online,setOnline]=_react.useState.call(void 0, typeof navigator==="undefined"||navigator.onLine!==false);
+  const knopfRef=_react.useRef.call(void 0, null);
+  const panelRef=_react.useRef.call(void 0, null);
+  const feldRef=_react.useRef.call(void 0, null);
+  const abbruchRef=_react.useRef.call(void 0, null);
+  const neuRef=_react.useRef.call(void 0, false);
+  _react.useEffect.call(void 0, ()=>{
+    const an=()=>setOnline(true),aus=()=>setOnline(false);
+    window.addEventListener("online",an);window.addEventListener("offline",aus);
+    return ()=>{window.removeEventListener("online",an);window.removeEventListener("offline",aus);};
+  },[]);
+  /* Benutzerwechsel/Abmelden: Verlauf weg, laufende Frage abbrechen */
+  _react.useEffect.call(void 0, ()=>{setVerlauf([]);setOffen(false);neuRef.current=true;try{abbruchRef.current&&abbruchRef.current.abort();}catch(e){}},[curUser&&curUser.id]);
+  _react.useEffect.call(void 0, ()=>{if(offen){setTimeout(()=>{try{feldRef.current&&feldRef.current.focus();}catch(e){}},30);}},[offen]);
+  /* Esc schliesst auch, wenn der Fokus gerade nicht im Panel liegt (z. B. nach dem Senden auf einem gesperrten Knopf) */
+  const schliessenRef=_react.useRef.call(void 0, null);
+  _react.useEffect.call(void 0, ()=>{if(!offen)return;const esc=e=>{if(e.key==="Escape"&&!e.defaultPrevented){e.preventDefault();schliessenRef.current&&schliessenRef.current();}};document.addEventListener("keydown",esc);return ()=>document.removeEventListener("keydown",esc);},[offen]);
+  if(!_kiAn()||!curUser)return null;
+  const schliessen=()=>{setOffen(false);try{abbruchRef.current&&abbruchRef.current.abort();}catch(e){}setTimeout(()=>{try{knopfRef.current&&knopfRef.current.focus();}catch(e){}},0);};
+  schliessenRef.current=schliessen;
+  const tasten=e=>{
+    if(e.key==="Escape"){e.preventDefault();e.stopPropagation();schliessen();return;}
+    if(e.key!=="Tab"||!panelRef.current)return;
+    const f=[...panelRef.current.querySelectorAll('button:not([disabled]),textarea:not([disabled]),[href],[tabindex]:not([tabindex="-1"])')].filter(x=>x.offsetParent!==null||x===document.activeElement);
+    if(!f.length)return;
+    const erst=f[0],letzt=f[f.length-1];
+    if(e.shiftKey&&document.activeElement===erst){e.preventDefault();letzt.focus();}
+    else if(!e.shiftKey&&document.activeElement===letzt){e.preventDefault();erst.focus();}
+  };
+  const senden=async()=>{
+    const frage=eingabe.trim();
+    if(!frage||laeuft||!online)return;
+    setEingabe("");setLaeuft(true);
+    const neu=neuRef.current;neuRef.current=false;
+    setVerlauf(v=>[...v,{wer:"du",text:frage},{wer:"ki",text:"",art:"laeuft",quellen:[]}]);
+    const ab=typeof AbortController!=="undefined"?new AbortController():null;abbruchRef.current=ab;
+    const setzLetzte=o=>setVerlauf(v=>{const n=v.slice();n[n.length-1]={...n[n.length-1],...o};return n;});
+    const erg=await _kiFragen(frage,neu,t=>setzLetzte({text:t}),ab&&ab.signal);
+    setzLetzte({text:erg.text,art:erg.art,quellen:erg.quellen||[]});
+    setLaeuft(false);
+    setTimeout(()=>{try{feldRef.current&&feldRef.current.focus();}catch(e){}},0);
+  };
+  const neuesGespraech=()=>{setVerlauf([]);neuRef.current=true;try{feldRef.current&&feldRef.current.focus();}catch(e){}};
+  const knopf=React.createElement('button', { ref: knopfRef, type: "button", onClick: ()=>offen?schliessen():setOffen(true), 'aria-label': "KI-Hilfe (Beta) öffnen", 'aria-expanded': offen, 'aria-controls': "epk-ki-panel", title: "KI-Hilfe (Beta) – erklärt die Bedienung der App", 'data-ki-knopf': "1",
+    style: {border:"1px solid "+(offen?UI.marke:"transparent"),background:offen?V.subBg:"transparent",color:V.acTx,cursor:"pointer",padding:"0 8px",borderRadius:UI.rKnopf,minHeight:44,minWidth:44,display:"flex",alignItems:"center",justifyContent:"center",gap:6,fontFamily:"inherit",fontSize:UI.fKlein,fontWeight:600}}
+    , _ik("sprechblase",20), !isMob&&React.createElement('span', {}, "KI-Hilfe"));
+  if(!offen)return knopf;
+  const blatt=isMob
+    ?{left:0,right:0,bottom:0,top:"auto",maxHeight:"min(82vh, var(--epk-vvh,100dvh))",height:"82vh",borderRadius:"16px 16px 0 0",borderTop:"1px solid "+V.bd,paddingBottom:"env(safe-area-inset-bottom,0px)"}
+    :{top:0,right:0,bottom:0,width:400,maxWidth:"100vw",borderLeft:"1px solid "+V.bd};
+  const panel=React.createElement('div', { id: "epk-ki-panel", ref: panelRef, role: "dialog", 'aria-modal': "true", 'aria-label': "KI-Hilfe (Beta)", onKeyDown: tasten, 'data-ki-panel': isMob?"blatt":"seite",
+      style: {position:"fixed",zIndex:10050,background:V.sb,color:V.tx,display:"flex",flexDirection:"column",boxShadow:"0 0 24px "+V.shadow,fontFamily:"inherit",boxSizing:"border-box",...blatt}}
+    , React.createElement('div', { style: {display:"flex",alignItems:"center",gap:8,padding:"8px 8px 8px 16px",borderBottom:"1px solid "+V.bd}}
+      , React.createElement('span', { style: {color:V.acTx,display:"flex"}}, _ik("sprechblase",20))
+      , React.createElement('div', { id: "epk-ki-titel", style: {margin:0,fontSize:UI.fTitelGross,fontWeight:600,flex:1}}, "KI-Hilfe (Beta)")
+      , React.createElement('button', { type: "button", onClick: neuesGespraech, disabled: laeuft||!verlauf.length, 'aria-label': "Neues Gespräch beginnen", style: {...btS(),minHeight:44,fontSize:UI.fKlein}}, "Neu")
+      , React.createElement('button', { type: "button", onClick: schliessen, 'aria-label': "KI-Hilfe schließen", style: {border:"none",background:"transparent",color:V.tx,cursor:"pointer",minHeight:44,minWidth:44,borderRadius:UI.rKnopf,display:"flex",alignItems:"center",justifyContent:"center"}}, _ik("kreuz",20))
+    )
+    , React.createElement('div', { 'data-ki-privat': "1", style: {padding:"6px 16px",fontSize:UI.fMeta,color:V.dm,borderBottom:"1px solid "+V.bd}}, KI_HINWEIS_PRIVAT)
+    , React.createElement('div', { role: "log", 'aria-live': "polite", 'aria-label': "Gesprächsverlauf KI-Hilfe", 'data-ki-verlauf': "1", style: {flex:1,overflowY:"auto",padding:"12px 16px",display:"flex",flexDirection:"column",gap:10,fontSize:UI.fText,lineHeight:1.45}}
+      , !verlauf.length&&React.createElement('div', { style: {color:V.dm,fontSize:UI.fKlein}}, "Frag mich, wie etwas in der App geht – zum Beispiel: „Wie trage ich Urlaub ein?“ oder „Wo finde ich meine Arbeitsscheine?“. Ich kenne nur die Bedienung, keine Daten.")
+      , verlauf.map((m,i)=>m.wer==="du"
+        ?React.createElement('div', { key: i, 'data-ki-du': "1", style: {alignSelf:"flex-end",maxWidth:"85%",background:V.subBg,border:"1px solid "+V.bd,borderRadius:12,padding:"8px 12px",whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}, m.text)
+        :React.createElement('div', { key: i, 'data-ki-antwort': m.art||"ok", 'data-ki-kontingent': m.art==="kontingent"?"1":undefined,
+            style: {alignSelf:"flex-start",maxWidth:"92%",borderLeft:"3px solid "+(m.art==="kontingent"||m.art==="fehler"||m.art==="anmeldung"?UI.achtung:UI.marke),padding:"4px 0 4px 10px",whiteSpace:"pre-wrap",overflowWrap:"anywhere",color:V.tx}}
+          , m.text||(m.art==="laeuft"?"…":"")
+          , m.quellen&&m.quellen.length>0&&React.createElement('div', { style: {marginTop:6,fontSize:UI.fMeta,color:V.dm}}, "Quelle: ", m.quellen.join(" · "))))
+    )
+    , !online&&React.createElement('div', { 'data-ki-offline': "1", style: {padding:"6px 16px",fontSize:UI.fMeta,color:V.dm,borderTop:"1px solid "+V.bd}}, KI_MELDUNG_OFFLINE)
+    , React.createElement('div', { style: {display:"flex",gap:8,padding:"10px 12px",borderTop:"1px solid "+V.bd,alignItems:"flex-end"}}
+      , React.createElement('textarea', { ref: feldRef, value: eingabe, rows: 2, maxLength: 1000, 'aria-label': "Frage an die KI-Hilfe", placeholder: "Frage zur Bedienung …", disabled: !online,
+          onChange: e=>setEingabe(e.target.value), onKeyDown: e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();senden();}},
+          style: {flex:1,resize:"none",fontFamily:"inherit",fontSize:16,lineHeight:1.35,padding:"10px 12px",borderRadius:UI.rKnopf,border:"1px solid "+V.bdK,background:V.inputBg,color:V.tx,minHeight:44,boxSizing:"border-box"}})
+      , React.createElement('button', { type: "button", onClick: senden, disabled: laeuft||!online||!eingabe.trim(), 'aria-label': "Frage senden", 'data-ki-senden': "1", style: {...bpS,minHeight:44,minWidth:44,display:"flex",alignItems:"center",justifyContent:"center",opacity:(laeuft||!online||!eingabe.trim())?.5:1}}, _ik("senden",18))
+    )
+  );
+  return React.createElement(React.Fragment, {}, knopf, ReactDOM.createPortal(panel, document.body));
+}
+if(typeof window!=='undefined'){window._kiAn=_kiAn;window._kiSseTeile=_kiSseTeile;}
+
 // ═══════════ SWIPE NAVIGATION — Wischen zwischen Tabs ═══════════
 /* v3.9.863: ersetzt den pauschalen `table`-Skip aus der Skip-Liste. Geskippt wird nur noch, was
    WIRKLICH horizontal scrollen kann (scrollWidth > clientWidth UND overflow-x auto/scroll) —
@@ -11233,6 +11387,8 @@ function MonteurTafel(props){
                 , _ik("kamera",18)
                 , photoCount>0&&React.createElement('span', { style: {position:"absolute",top:0,right:2,background:"#f97316",color:"#fff",borderRadius:"50%",width:16,height:16,fontSize:UI.fMeta,fontWeight:800,display:"flex",alignItems:"center",justifyContent:"center",border:"2px solid "+V.sb}}, photoCount)
               )
+              /* v3.9.1140 KI-Hilfe (Beta): ohne KI_AGENT_URL liefert KiHilfe null - Kopf unveraendert */
+              , React.createElement(KiHilfe, { curUser: curUser, isMob: isMob })
               /* Search */
               , React.createElement('button', { onClick: ()=>setShowSearch(true), title: "Globale Suche (Strg+K)"  , 'aria-label': "Suche", style: {border:"none",background:"transparent",color:V.tx,cursor:"pointer",padding:"4px 8px",borderRadius:6,minHeight:36,minWidth:36,display:"flex",alignItems:"center",justifyContent:"center",gap:4,transition:"background .2s"}}, _ik("suche",18), !isMob&&!_isTabletNav&&_KBD_SUCHE&&React.createElement('span', { style: {fontSize:UI.fMeta,color:V.dm,fontFamily:mono}}, _KBD_SUCHE))/* v3.9.1016: Tastenkuerzel-Hinweis nur am Rechner - am Tablet gibt es keine Tastatur */
               /* Theme toggle */
