@@ -116,8 +116,10 @@ def test_loeschen_ist_nicht_der_erste_menueeintrag(rumpf):
 
 def test_loeschen_ist_abgesetzt(rumpf):
     """Abgesetzt heisst: eigene Farbe und eine Linie davor - nicht versteckt."""
-    assert "_meS(true)" in rumpf, "Loeschen traegt nicht den Warnstil."
-    assert "UI.achtungTxt" in rumpf, "Der Warnstil nimmt nicht achtungTxt."
+    # 3.9.1143 A55 N13 (GF 29.11.2026): Loeschen traegt die Gefahr-Farbe UI.fehler wie ueberall
+    # (bdS), nicht mehr den braun-orangen Achtung-Ton. Pin von _meS(true)/achtungTxt nachgezogen.
+    assert '_meS("gefahr")' in rumpf, "Loeschen traegt nicht den Gefahrstil."
+    assert 'warn==="gefahr"?UI.fehler:' in rumpf, "Der Gefahrstil nimmt nicht UI.fehler."
 
 
 # ── 4. Icon-Knoepfe sind beschriftet ──────────────────────────────────────
