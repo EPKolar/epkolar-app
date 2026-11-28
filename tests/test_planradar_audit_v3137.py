@@ -7,8 +7,13 @@ def test_mapplan_passes_intrinsic(index_html):
 
 
 def test_backfill_waits_for_load(index_html):
-    # P2: Backfill erst nach Load (pageCount echt, nicht Default 1)
-    assert "if(!plan || !plan.id || !_isPdf || loading) return;/* v3.9.137 P2" in index_html
+    # P2: Backfill erst nach Load (pageCount echt, nicht Default 1).
+    # v3.9.1138 (GF 28./29.11.2026 Punkt 5, A55 Z2): der Rueckschrieb beim Ansehen ist ganz entfernt - es gibt keinen
+    # Backfill mehr, der zu frueh laufen koennte. Die Aussage dieses Riegels (nie mit unechten Massen schreiben) gilt
+    # damit strenger: es wird gar nicht geschrieben. Verhaltenstest: tests/test_plan_ansehen_schreibt_nicht_v1138.py.
+    assert "if(!plan || !plan.id || !_isPdf || loading) return;/* v3.9.137 P2" not in index_html
+    assert "intrinsic_w: pageDims.baseWidth" not in index_html
+    assert "v3.9.1138 GF 28./29.11.2026 Punkt 5 (A55 Z2): Ansehen schreibt nichts mehr." in index_html
 
 
 def test_ebene_edit_sets_gewerk(index_html):
