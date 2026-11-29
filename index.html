@@ -3389,6 +3389,23 @@ function _sqDropName(item){
     return _t.length>1?_t[_t.length-2]:(_t[0]||"Eintrag");
   }catch(_dn){return "Eintrag";}
 }
+/* v3.9.1152 ABWESENHEIT OHNE PROTOKOLL IST NICHT GESPEICHERT (GF 29.11.2026, Protokoll Punkt a).
+   Mit sql ABS_PROTOKOLL_v1 scheitert jedes Anlegen/Aendern/Loeschen in absences in DERSELBEN Transaktion,
+   wenn die Protokollzeile nicht geschrieben werden kann: P0001 "ABS_PROTOKOLL ...", PostgREST HTTP 400.
+   _sbPost/_sbInsertIfAbsent/_sbPatch/_sbDelete werfen dann Error("HTTP400 "+Antworttext) - der Text traegt
+   die Marke. Erkannt wird NUR: Warteschlangen-Adresse /api/absences[/...], HTTP 4xx UND Marke im Text.
+   Alles andere (andere 400er, 5xx, andere Tabellen) laeuft unveraendert durch den 5er-Zaehler. */
+const ABS_PROTOKOLL_MELDUNG="Konnte nicht gespeichert werden – bitte Admin verständigen";
+function _absProtokollFehler(item,msg){
+  try{
+    var _u=String((item&&item.url)||"").split("?")[0];
+    if(_u!=="/api/absences"&&_u.indexOf("/api/absences/")!==0)return false;
+    var _m=String(msg||"");var _h=/^HTTP(\d{3})/.exec(_m);if(!_h)return false;
+    var _st=parseInt(_h[1],10);if(_st<400||_st>=500)return false;
+    return _m.indexOf("ABS_PROTOKOLL")>=0;
+  }catch(_e){return false;}
+}
+if(typeof window!=="undefined"){window._absProtokollFehler=_absProtokollFehler;}
 const _RLS_SILENT_DENIAL_LABELS=Object.freeze({
   users:"Benutzer-Änderung"/* v3.9.821: users-Write ist admin-gegatet → bei Nicht-Admin still 0 rows; Toast statt falscher Erfolg. */,
   workers:"Mitarbeiter-Änderung"/* v3.9.820: workers-Write ist admin-gegatet → bei Nicht-Admin still 0 rows; Toast statt falscher Erfolg (deckt PATCH mit ab). */,
@@ -10655,7 +10672,7 @@ function MonteurTafel(props){
     /* v3.9.1043: _opt.manuell = Knopf "Jetzt synchronisieren" -> klare Rueckmeldung (laeuft / fertig / fehlgeschlagen mit Grund + offen). */
     const _manuell=!!(_opt&&_opt.manuell===true);
     const _melde=async(art,extra)=>{try{const _o=await SQ.countMine();const _f=await PhotoQ.count();const _m=_syncErgebnisText({art:art,offen:_o,fotos:_f,...(extra||{})});const _d=new Date();setSyncStatus(p=>({...p,letzterVersuch:{zeit:String(_d.getHours()).padStart(2,"0")+":"+String(_d.getMinutes()).padStart(2,"0"),ok:art==="ok",text:_m.text}}));if(_manuell&&window.__toast)window.__toast(_m.text,_m.typ,art==="ok"?4000:8000);}catch(_me){}};
-    let _sqGrund="",_sqOk=0,_sqFail=0;
+    let _sqGrund="",_sqOk=0,_sqFail=0;let _absProtFehl=0;/* v3.9.1152: Abwesenheiten, die der Server wegen fehlendem Protokoll abgewiesen hat (sofort verworfen, siehe _absProtokollFehler) */
     // v3.5.138: Synchrones Flight-Flag — React-State-Check ist async (setSyncStatus ist batched),
     // zwei rapid clicks oder online-event + manueller Button konnten beide durchflashen → doppelte Server-Writes
     if(window._epkSyncInflight){if(_manuell&&window.__toast)window.__toast(_syncErgebnisText({art:"laeuft"}).text,"info",3000);return;}
@@ -10714,6 +10731,13 @@ function MonteurTafel(props){
               if(_netzArt)_sqGrund=_netzArt;
               if(_transient){fail++;break;} // transient → Queue behalten, Run stoppen
               if(_netzArt){fail++;break;}
+              if(_absProtokollFehler(item,e.message)){/* v3.9.1152: dauerhaft - die Datenbank nimmt die Abwesenheit ohne Protokoll nie an. Kein 5er-Zaehler, sofort nach syncQueueFailed (gleiche Satzform wie unten, der Zaehler-Banner bleibt richtig), Lauf geht weiter. */
+                skipIds.push(item.id);
+                const _bodyKeysA=(item.body&&typeof item.body==="object")?Object.keys(item.body).join(","):typeof item.body;
+                console.error("[sq] ABS_PROTOKOLL - sofort verworfen, nicht wiederholt:",item.method||"POST",item.url,"| Body-Felder:["+_bodyKeysA+"] | Server:",e.message);
+                try{const failed=await ODB.load("syncQueueFailed")||[];failed.push({...item,failedAt:new Date().toISOString(),lastError:e.message,_bodyKeys:_bodyKeysA});await ODB.save("syncQueueFailed",failed.slice(-50));}catch(_fe){console.warn('[silent-await]',_fe&&_fe.message||_fe);}
+                _absProtFehl++;fail++;continue;
+              }
               // v3.5.70 Block 5b: Max 5 Retries (permanente/unklare Fehler), dann als FAILED markieren
               const retries=(item._retries||0)+1;
               if(retries>=5){
@@ -10738,6 +10762,12 @@ function MonteurTafel(props){
           }
           const removeIds=[...okIds,...skipIds];
           if(removeIds.length>0) await SQ.removeMany(removeIds);
+          /* v3.9.1152: SOFORT und klar melden (einmal je Lauf): Hinweisleiste bleibt bis zum Neuladen stehen (Muster startFehler v3.9.1120), dazu ein Toast. Danach die Abwesenheiten vom Server neu laden - ueber DENSELBEN Ladeeffekt wie beim Tab-Wechsel (_frischeZaehler, v3.9.938), erst NACH removeMany, damit der Pending-Merge den verworfenen Eintrag nicht mehr als ausstehend festhaelt. Der Kalender zeigt dann den echten Stand der Datenbank statt des optimistischen. */
+          if(_absProtFehl>0){
+            try{setStartFehler(p=>p.includes(ABS_PROTOKOLL_MELDUNG)?p:[...p,ABS_PROTOKOLL_MELDUNG]);}catch(_sf){console.warn('[abs-protokoll]',_sf&&_sf.message||_sf);}
+            try{if(window.__toast)window.__toast(ABS_PROTOKOLL_MELDUNG,"error",15000);}catch(_st){console.warn('[abs-protokoll]',_st&&_st.message||_st);}
+            try{setFrischeZaehler(n=>n+1);}catch(_fz){console.warn('[abs-protokoll]',_fz&&_fz.message||_fz);}
+          }
           /* v3.9.756 #31g-Konsolidierung: hat ein gerade geflushter Write push_pending=true gesetzt
              (der W1-SQ-PUT), speist er dieselbe per-Schein-Debounce-Klammer wie der Handler-Trigger —
              coalesced, sodass genau EIN Push NACH dem Flush laeuft (kein Straggler-Heilzyklus). Deckt auch
@@ -10791,7 +10821,7 @@ function MonteurTafel(props){
         const cnt=await SQ.countMine();/* v3.9.384: nur eigene (+legacy) Items im Banner — geteiltes Geraet */
         setPendingCount(cnt);
         setSyncStatus(p=>({...p,syncing:false,lastSync:(()=>{const d=new Date();return _ymd(d)+" "+String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0");})()}));
-        if(queue.length>0&&cnt<queue.length){const synced=queue.length-cnt;_optionalChain([window, 'access', _56 => _56.__toast, 'optionalCall', _57 => _57("🔄 "+synced+" Änderung"+(synced>1?"en":"")+" synchronisiert")]);}
+        if(queue.length>0&&cnt<queue.length-_absProtFehl){const synced=queue.length-cnt-_absProtFehl;/* v3.9.1152: abgewiesene Abwesenheiten zaehlen nicht als synchronisiert */_optionalChain([window, 'access', _56 => _56.__toast, 'optionalCall', _57 => _57("🔄 "+synced+" Änderung"+(synced>1?"en":"")+" synchronisiert")]);}
         refreshPendingDetail();
         // Offline-Fotos hochladen
         try{const pr=await PhotoQ.flush();if(pr.ok>0)_optionalChain([window, 'access', _56b => _56b.__toast, 'optionalCall', _57b => _57b("📷 "+pr.ok+" Foto"+(pr.ok>1?"s":"")+" synchronisiert")]);if(window.__updatePhotoCount)window.__updatePhotoCount();}catch(pe){console.warn('[silent-log]',pe&&pe.message||pe);}
