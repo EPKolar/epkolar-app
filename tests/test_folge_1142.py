@@ -151,7 +151,7 @@ def browser():
 
 
 def _seite(browser, url, tabellen):
-    schreib, fremd = [], []
+    schreib, fremd, versionsmeldung = [], [], []
     body = io.open(_index_pfad(), encoding="utf-8", newline="").read() if os.environ.get("EPK_1142_INDEX") else None
 
     def alles(route):
@@ -163,6 +163,11 @@ def _seite(browser, url, tabellen):
             if req.method in ("GET", "HEAD"):
                 tab = pu.path.split("/rest/v1/")[-1]
                 return route.fulfill(status=200, content_type="application/json", body=json.dumps(tabellen.get(tab, [])))
+            # 3.9.1146 Versionsmessung: genau EINE Messzeile action=app_start an activity_log beim Start ist erlaubt und kein
+            # Schreibvorgang der geprueften Handlung. Nur diese eine Form wird ausgenommen (Pfad + Aktion), alles andere zaehlt weiter.
+            if req.method == "POST" and pu.path.endswith("/rest/v1/activity_log") and '"action":"app_start"' in (req.post_data or ""):
+                versionsmeldung.append(req.post_data)
+                return route.fulfill(status=201, content_type="application/json", body="")
             schreib.append(req.method + " " + pu.path)
             return route.fulfill(status=200, content_type="application/json", body="[]")
         if pu.hostname == "127.0.0.1":
