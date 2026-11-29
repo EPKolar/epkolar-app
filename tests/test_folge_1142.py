@@ -22,6 +22,9 @@ Gegenprobe: EPK_1142_INDEX=<Datei> laesst die Browser- und Text-Tests gegen eine
 Ausgefuehrt 29.11.2026 (12 Tests): Stand 1138 (4d5c113) 9 rot / 3 gruen (gruen: Positivkontrolle der Suche,
 Detail normal, Leertaste - die Leertaste bestaetigte schon vorher nicht); nur Texte zurueck -> 3 rot; nur Sprung
 zurueck -> 3 rot; nur Breite zurueck -> 3 rot; nur B2 zurueck -> 2 rot; wiederhergestellt (md5-gleich) -> 12 gruen.
+Nachtrag 29.11. (GF Entscheidung 1: auch Loeschen per Enter): test_enter_auf_eingetragenem_tag_loescht_nicht_ohne_rueckfrage
+(13 Tests). Gegenprobe: Stand 1138 rot (POST, dann DELETE /rest/v1/absences ohne Rueckfrage); nur B2 zurueck -> 3 rot
+(Enter, zweites Enter, Loeschen); 1142 -> 13 gruen.
 """
 import functools
 import http.server
@@ -335,5 +338,49 @@ def test_zweites_enter_bestaetigt_weiterhin(browser, server):
         s.wait_for_timeout(900)
         assert not s.evaluate(RUECKFRAGE)
         assert s.evaluate(WARTESCHLANGE) == ["POST /api/absences"]
+    finally:
+        ctx.close()
+
+
+TAG_FOKUS_BELEGT = r"""() => {
+  const zellen = [...document.querySelectorAll('div[tabindex="0"]')].filter(d => /^24(\D|$)/.test(d.textContent.trim()) && getComputedStyle(d).cursor === 'pointer');
+  if (zellen.length !== 1) return 'zellen=' + zellen.length;
+  zellen[0].scrollIntoView({block: 'center'}); zellen[0].focus(); return document.activeElement === zellen[0] ? 'ok:' + zellen[0].textContent.trim().slice(0, 20) : 'kein Fokus';
+}"""
+RUECKFRAGE_LOESCHEN = r"""() => [...document.querySelectorAll('body > div')].filter(d => getComputedStyle(d).position === 'fixed' && /löschen\?/.test(d.textContent)).map(d => d.textContent.slice(0, 80))"""
+OFFENE_RUECKFRAGE_BESTAETIGEN = r"""() => { const b = [...document.querySelectorAll('button')].find(x => / ganzer Tag$/.test(x.textContent) && getComputedStyle(x.closest('body > div')).position === 'fixed'); if (b) { b.click(); return true; } return false; }"""
+
+
+def test_enter_auf_eingetragenem_tag_loescht_nicht_ohne_rueckfrage(browser, server):
+    """GF 29.11. (Entscheidung 1): Enter auf einem Kalendertag legt nichts an UND loescht nichts ohne sichtbare Rueckfrage.
+    Aufbau: Tag 24 ueber Enter + Klick auf "<Typ> ganzer Tag" eintragen (auf 1138 traegt schon das erste Enter ein - der Aufbau
+    gelingt in beiden Staenden). Dann EIN Enter auf denselben Tag: es darf kein DELETE entstehen, die Loesch-Rueckfrage muss
+    sichtbar sein; Abbrechen -> weiterhin kein DELETE. Gegenprobe: gegen 4d5c113 (Stand 1138) rot."""
+    ctx, s, schreib, fremd, fehler = _seite(browser, server, {"workers": WORKERS, "users": [USER]})
+    try:
+        _reiter(s, "Abwesenheiten", "So gehts")
+        s.wait_for_timeout(500)
+        assert s.evaluate(WARTESCHLANGE) == [], "Warteschlange vorher nicht leer - Probe ohne Aussage"
+        assert s.evaluate(TAG_FOKUS), "Kalendertag 24 nicht fokussierbar - Probe ohne Aussage"
+        s.keyboard.press("Enter")
+        s.wait_for_timeout(600)
+        s.evaluate(OFFENE_RUECKFRAGE_BESTAETIGEN)
+        s.wait_for_timeout(900)
+        alles = s.evaluate(WARTESCHLANGE) + schreib
+        assert any(x.startswith("POST") and "absences" in x for x in alles), "Aufbau: Tag 24 nicht eingetragen - Probe ohne Aussage: %s" % alles
+        assert not any(x.startswith("DELETE") for x in alles), alles
+        f = s.evaluate(TAG_FOKUS_BELEGT)
+        assert f.startswith("ok:") and f != "ok:24", "Kalendertag 24 nach dem Eintragen nicht (belegt) fokussierbar - Probe ohne Aussage: %s" % f
+        s.keyboard.press("Enter")
+        s.wait_for_timeout(900)
+        offen = s.evaluate(RUECKFRAGE_LOESCHEN)
+        alles = s.evaluate(WARTESCHLANGE) + schreib
+        assert not any(x.startswith("DELETE") for x in alles), "Enter auf dem eingetragenen Tag hat ohne Rueckfrage geloescht: %s" % alles
+        assert offen, "nach Enter auf dem eingetragenen Tag keine Loesch-Rueckfrage sichtbar"
+        s.evaluate("() => [...document.querySelectorAll('button')].find(b => b.textContent === 'Abbrechen' && getComputedStyle(b.closest('body > div')).position === 'fixed').click()")
+        s.wait_for_timeout(400)
+        assert not s.evaluate(RUECKFRAGE_LOESCHEN)
+        alles = s.evaluate(WARTESCHLANGE) + schreib
+        assert not any(x.startswith("DELETE") for x in alles), alles
     finally:
         ctx.close()
