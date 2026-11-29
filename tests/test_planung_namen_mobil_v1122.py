@@ -117,6 +117,10 @@ def _seite(browser, url, breite, hoehe, index_body=None):
         if req.method in ("GET", "HEAD"):
             tab = pu.path.split("/rest/v1/")[-1]
             return route.fulfill(status=200, content_type="application/json", body=json.dumps(TABELLEN.get(tab, [])))
+        # 3.9.1146 Versionsmessung: genau EINE Zeile action=app_start an activity_log beim Start ist erlaubt (GF 29.11. "2 ja")
+        # und kein Schreibvorgang der geprueften Ansicht. Nur diese Form ist ausgenommen, alles andere zaehlt weiter.
+        if req.method == "POST" and "/rest/v1/activity_log" in req.url and '"action":"app_start"' in (req.post_data or ""):
+            return route.fulfill(status=201, content_type="application/json", body="")
         schreib.append(req.method + " " + pu.path)
         return route.fulfill(status=200, content_type="application/json", body="[]")
 

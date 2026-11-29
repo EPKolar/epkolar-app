@@ -224,6 +224,10 @@ def _seite(browser, url, rolle, index_body=None):
         req = route.request
         u = req.url
         if req.method != "GET":
+            # 3.9.1146 Versionsmessung: genau EINE Zeile action=app_start an activity_log beim Start ist erlaubt (GF 29.11. "2 ja")
+            # und kein Schreibvorgang der geprueften Ansicht. Nur diese Form ist ausgenommen, alles andere zaehlt weiter.
+            if req.method == "POST" and "/rest/v1/activity_log" in req.url and '"action":"app_start"' in (req.post_data or ""):
+                return route.fulfill(status=201, content_type="application/json", body="")
             schreib.append(req.method + " " + u.split("/rest/v1/")[-1])
             return route.fulfill(status=200, content_type="application/json", body="[]")
         if "/rest/v1/arbeitsscheine" in u:
