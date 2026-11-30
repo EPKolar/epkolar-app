@@ -21,6 +21,7 @@ import urllib.parse
 import pytest
 
 import test_bueroportal_p15_leiste_browser as bp
+from _startmeldung import ist_startmeldung
 
 sync_api = pytest.importorskip("playwright.sync_api")
 server, browser = bp.server, bp.browser
@@ -80,6 +81,8 @@ def _oeffnen(browser, url, body, kaputt=None):
                 return route.fulfill(status=500, content_type="application/json", body='{"message":"Test: nicht lesbar"}')
             if req.method == "GET":
                 return route.fulfill(status=200, content_type="application/json", body=json.dumps(bp._filtern(daten.get(tab, []), q)))
+            if ist_startmeldung(req):  # 3.9.1155 Versionsmeldung: genau EINE vereinbarte Startmeldung, kein Schreibvorgang der Verrechnung
+                return route.fulfill(status=201, content_type="application/json", body="")
             log["schreib"].append(req.method + " " + tab)
             if tab in db and req.method == "POST":
                 b = json.loads(req.post_data or "{}")
