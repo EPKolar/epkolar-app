@@ -10762,12 +10762,6 @@ function MonteurTafel(props){
           }
           const removeIds=[...okIds,...skipIds];
           if(removeIds.length>0) await SQ.removeMany(removeIds);
-          /* v3.9.1152: SOFORT und klar melden (einmal je Lauf): Hinweisleiste bleibt bis zum Neuladen stehen (Muster startFehler v3.9.1120), dazu ein Toast. Danach die Abwesenheiten vom Server neu laden - ueber DENSELBEN Ladeeffekt wie beim Tab-Wechsel (_frischeZaehler, v3.9.938), erst NACH removeMany, damit der Pending-Merge den verworfenen Eintrag nicht mehr als ausstehend festhaelt. Der Kalender zeigt dann den echten Stand der Datenbank statt des optimistischen. */
-          if(_absProtFehl>0){
-            try{setStartFehler(p=>p.includes(ABS_PROTOKOLL_MELDUNG)?p:[...p,ABS_PROTOKOLL_MELDUNG]);}catch(_sf){console.warn('[abs-protokoll]',_sf&&_sf.message||_sf);}
-            try{if(window.__toast)window.__toast(ABS_PROTOKOLL_MELDUNG,"error",15000);}catch(_st){console.warn('[abs-protokoll]',_st&&_st.message||_st);}
-            try{setFrischeZaehler(n=>n+1);}catch(_fz){console.warn('[abs-protokoll]',_fz&&_fz.message||_fz);}
-          }
           /* v3.9.756 #31g-Konsolidierung: hat ein gerade geflushter Write push_pending=true gesetzt
              (der W1-SQ-PUT), speist er dieselbe per-Schein-Debounce-Klammer wie der Handler-Trigger —
              coalesced, sodass genau EIN Push NACH dem Flush laeuft (kein Straggler-Heilzyklus). Deckt auch
@@ -10781,6 +10775,12 @@ function MonteurTafel(props){
               }
             });
           }catch(_jsh){console.warn('[JP-SELFHEAL-HOOK]',_jsh&&_jsh.message||_jsh);}
+          /* v3.9.1157 (vorher 1152): steht HINTER dem JP-SELFHEAL-HOOK (Riegel test_juprowa_selfheal_v755 prueft den Hook im Fenster direkt nach removeMany). SOFORT und klar melden (einmal je Lauf): Hinweisleiste bleibt bis zum Neuladen stehen (Muster startFehler v3.9.1120), dazu ein Toast. Danach die Abwesenheiten vom Server neu laden - ueber DENSELBEN Ladeeffekt wie beim Tab-Wechsel (_frischeZaehler, v3.9.938), erst NACH removeMany, damit der Pending-Merge den verworfenen Eintrag nicht mehr als ausstehend festhaelt. Der Kalender zeigt dann den echten Stand der Datenbank statt des optimistischen. */
+          if(_absProtFehl>0){
+            try{setStartFehler(p=>p.includes(ABS_PROTOKOLL_MELDUNG)?p:[...p,ABS_PROTOKOLL_MELDUNG]);}catch(_sf){console.warn('[abs-protokoll]',_sf&&_sf.message||_sf);}
+            try{if(window.__toast)window.__toast(ABS_PROTOKOLL_MELDUNG,"error",15000);}catch(_st){console.warn('[abs-protokoll]',_st&&_st.message||_st);}
+            try{setFrischeZaehler(n=>n+1);}catch(_fz){console.warn('[abs-protokoll]',_fz&&_fz.message||_fz);}
+          }
           /* v3.9.501: WP-Offline-Race-Schutz — nach erfolgreichem Drain die row_ids aus den
              Dirty- und Pending-Sets entfernen. window.__wpDirtyRowIds wird direkt mutiert
              (=_wpDirtyIds.current von WeekPlan, Same-Instance). Pending-Set wird via rebuild

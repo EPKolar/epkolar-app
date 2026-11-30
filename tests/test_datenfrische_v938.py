@@ -58,9 +58,15 @@ def roh():
 # ── Der Lauscher ──────────────────────────────────────────────────────────
 
 def test_es_gibt_genau_einen_frische_lauscher(roh):
-    assert roh.count("setFrischeZaehler(n=>n+1)") == 1, (
-        "Der Zaehler wird %dx erhoeht - mehr als eine Stelle heisst mehr als "
-        "ein Nachlauf." % roh.count("setFrischeZaehler(n=>n+1)"))
+    # 30.11.2026 (Stufe 1157, vorher 1152): GENAU zwei Ausloeser fuer GETRENNTE Ereignisse - der visibilitychange-
+    # Lauscher (v3.9.938) und der Abwesenheits-Fehlerblock (Server weist Abwesenheit wegen fehlendem Protokoll ab,
+    # if(_absProtFehl>0), v3.9.1152). Je Ereignis EIN Nachlauf; jede weitere Stelle bleibt rot.
+    n = roh.count("setFrischeZaehler(n=>n+1)")
+    assert n == 2, ("Der Zaehler wird %dx erhoeht - erwartet: Lauscher + Abwesenheits-Fehlerblock." % n)
+    i = roh.index("if(_absProtFehl>0){")
+    assert roh.index("setFrischeZaehler(n=>n+1)", i) - i < 600, "der zweite Ausloeser steht nicht im Abwesenheits-Fehlerblock"
+    j = roh.index("v3.9.938 DER LAUSCHER")
+    assert roh.count("setFrischeZaehler(n=>n+1)", j, j + 4000) == 1, "Lauscher ohne eigenen Ausloeser"
     assert roh.count("const [_frischeZaehler,setFrischeZaehler]") == 1
 
 
