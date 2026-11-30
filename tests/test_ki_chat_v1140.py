@@ -116,6 +116,9 @@ def _sse(*teile, quellen=("Seite Abwesenheiten",)):
     return z + "data: %s\n\n" % json.dumps({"fertig": True, "quellen": list(quellen)}, ensure_ascii=False)
 
 
+APP_FERTIG = "() => !!document.querySelector('main') && [...document.querySelectorAll('.bottom-nav button, .tab-bar button')].some(b => b.getBoundingClientRect().height > 0)"
+
+
 def _seite(browser, url, rolle="monteur", index_body=None, ki_antwort=None, breite=390):
     user = {"id": "1", "name": "Max Mustermann", "username": "mm", "email": "t@x", "role": rolle, "active": True,
             "monteur_id": "w1", "permissions": [], "perms_override": {}, "locked": False}
@@ -147,7 +150,9 @@ def _seite(browser, url, rolle="monteur", index_body=None, ki_antwort=None, brei
     fehler = []
     s.on("pageerror", lambda e: fehler.append(str(e)[:200]))
     s.goto(url, wait_until="domcontentloaded")
-    s.wait_for_timeout(4500)
+    # 29.11.2026 (Overnight Phase 2): statt fest 4,5 s auf die FERTIGE Seite warten - App gemountet und ein Reiter sichtbar.
+    # Gemessen (Diagnose, 12 Laeufe ohne Last): rote Laeufe hatten eine nicht gestartete App (cdnjs langsam/abgebrochen).
+    s.wait_for_function(APP_FERTIG, timeout=40000)
     return ctx, s, fehler, ki_rufe
 
 
