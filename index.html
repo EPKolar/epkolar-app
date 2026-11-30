@@ -31469,12 +31469,19 @@ function VerrechnungView({curUser,entries,loaded,projects,arbeitsscheine,monteur
   const [hkBusy,setHkBusy]=_react.useState.call(void 0,false);
   const [nurMonat,setNurMonat]=_react.useState.call(void 0,!!ym);
   const [frisch,setFrisch]=_react.useState.call(void 0,{});/* v3.9.1153 (Sebastian 30.11.): mit "nur offen" verschwand ein Auftrag SOFORT nach dem letzten Haken bzw. "voll verrechnet" - ohne Hinweis, ohne Rueckweg. Gerade veraenderte Auftraege bleiben jetzt stehen (Vermerk + Rueckgaengig), bis "nur offen" neu gesetzt oder die Ansicht verlassen wird. Schluessel = a.key, Wert = Stand VORHER {satz, haken} */
-  const _vrMerkeVorher=function(a){if(frisch[a.key])return;var sr=(sz.rows||[]).find(function(r){return r&&r.bezug_typ===a.typ&&r.bezug_ref===a.ref;})||null;var hr=(hk.rows||[]).filter(function(r){return r&&r.art==="kw"&&r.bezug_typ===a.typ&&r.bezug_ref===a.ref;}).map(function(r){return r.schluessel;});var n=Object.assign({},frisch);n[a.key]={satz:sr?Object.assign({},sr):null,haken:hr};setFrisch(n);};
+  const _vrMerkeVorher=function(a,was){/* was = {kw} bei einem Haken, {satz:true} bei Erfassen. Rueckgaengig nur, wenn BEIDE Tabellen geladen waren (sonst saehe der Stand vorher leer aus und Rueckgaengig wuerde echte Eintraege loeschen) */
+    setFrisch(function(alt){var n=Object.assign({},alt);var v=n[a.key];
+      if(!v){var ok=sz.status==="ok"&&hk.status==="ok";var sr=ok?((sz.rows||[]).find(function(r){return r&&r.bezug_typ===a.typ&&r.bezug_ref===a.ref;})||null):null;
+        var hr=ok?(hk.rows||[]).filter(function(r){return r&&r.art==="kw"&&r.bezug_typ===a.typ&&r.bezug_ref===a.ref;}).map(function(r){return r.schluessel;}):[];
+        v={rueck:ok,satz:sr?Object.assign({},sr):null,haken:hr,kws:[],satzGeschrieben:false};}
+      else v=Object.assign({},v,{kws:v.kws.slice()});
+      if(was&&was.kw&&v.kws.indexOf(was.kw)<0)v.kws.push(was.kw);if(was&&was.satz)v.satzGeschrieben=true;
+      n[a.key]=v;return n;});};
   _react.useEffect.call(void 0,function(){var alive=true;if(!darf)return function(){alive=false;};_vrLadeSaetze().then(function(r){if(alive)setSz(r);});_vrLadeHaken().then(function(r){if(alive)setHk(r);});return function(){alive=false;};},[neu,darf]);
   const _vrEin=(ym&&nurMonat)?(entries||[]).filter(function(e){return String(e.datum||e.date||"").slice(0,7)===ym;}):entries;
   const auftraege=_react.useMemo.call(void 0,function(){return _vrAuswerten(_vrEin,projects,arbeitsscheine,sz.rows,hk.rows);},[entries,projects,arbeitsscheine,sz,hk,ym,nurMonat]);
   const _hakenUmschalten=async function(a,kw,an){
-    if(hkBusy)return;setHkBusy(true);_vrMerkeVorher(a);
+    if(hkBusy)return;setHkBusy(true);_vrMerkeVorher(a,{kw:kw});
     try{await _vrHakenSchreiben(a,kw,an,curUser);var r=await _vrLadeHaken();setHk(r);}
     catch(e){if(window.__toast)window.__toast(/HTTP403|42501|row-level/i.test(String((e&&e.message)||e))?"Nicht gespeichert: nur Büro oder Admin.":"Häkchen nicht gespeichert (Netz oder Server).","error",5000);}
     finally{setHkBusy(false);}
@@ -31485,15 +31492,19 @@ function VerrechnungView({curUser,entries,loaded,projects,arbeitsscheine,monteur
   const zeilenA=auftraege.filter(function(a){return !nurOffen||a.offen>0||!!frisch[a.key];});/* v3.9.1153: gerade veraendert bleibt stehen */
   const zeilenM=proMonteur.filter(function(m){return !nurOffen||m.offen>0||(m.auftraege||[]).some(function(z){return !!frisch[z.key];});});
   const _vrRueckgaengig=async function(a){/* v3.9.1153: Stand VOR dieser Ansicht wiederherstellen - nur Tabellen verrechnung + verrechnung_haken, wie Erfassen/Haken */
-    var v=frisch[a.key];if(!v||hkBusy)return;setHkBusy(true);
+    var v=frisch[a.key];if(!v||!v.rueck||hkBusy)return;setHkBusy(true);
     var flt="bezug_typ=eq."+encodeURIComponent(a.typ)+"&bezug_ref=eq."+encodeURIComponent(a.ref);
+    var ich=(curUser&&(curUser.name||curUser.username))||"";
     try{
-      var akt=(sz.rows||[]).find(function(r){return r&&r.bezug_typ===a.typ&&r.bezug_ref===a.ref;})||null;
-      if(v.satz)await _sbUpsert("verrechnung",{bezug_typ:a.typ,bezug_ref:a.ref,verrechnet_bis:v.satz.verrechnet_bis||null,voll:v.satz.voll===true,verrechnet_am:v.satz.verrechnet_am||null,verrechnet_von:v.satz.verrechnet_von||""},true);
-      else if(akt)await _sbDeleteWhere("verrechnung",flt);
-      var jetzt=(hk.rows||[]).filter(function(r){return r&&r.art==="kw"&&r.bezug_typ===a.typ&&r.bezug_ref===a.ref;}).map(function(r){return r.schluessel;});
-      for(var i=0;i<jetzt.length;i++){if(v.haken.indexOf(jetzt[i])<0)await _vrHakenSchreiben(a,jetzt[i],false,curUser);}
-      for(var j=0;j<v.haken.length;j++){if(jetzt.indexOf(v.haken[j])<0)await _vrHakenSchreiben(a,v.haken[j],true,curUser);}
+      var fs=await _vrLadeSaetze(),fh=await _vrLadeHaken();/* frisch lesen - nie aus einem alten oder nicht geladenen Stand zuruecksetzen */
+      if(fs.status!=="ok"||fh.status!=="ok")throw new Error("Stand nicht lesbar");
+      var akt=(fs.rows||[]).find(function(r){return r&&r.bezug_typ===a.typ&&r.bezug_ref===a.ref;})||null;
+      if(v.satzGeschrieben&&akt&&String(akt.verrechnet_von||"")!==ich){if(window.__toast)window.__toast("Nicht rückgängig gemacht: der Verrechnungsstand wurde inzwischen von "+(akt.verrechnet_von||"jemand anderem")+" geändert.","error",6000);var n0=Object.assign({},frisch);delete n0[a.key];setFrisch(n0);setNeu(neu+1);return;}
+      if(v.satzGeschrieben){if(v.satz)await _sbUpsert("verrechnung",{bezug_typ:a.typ,bezug_ref:a.ref,verrechnet_bis:v.satz.verrechnet_bis||null,voll:v.satz.voll===true,verrechnet_am:v.satz.verrechnet_am||null,verrechnet_von:v.satz.verrechnet_von||""},true);
+        else if(akt)await _sbDeleteWhere("verrechnung",flt);}
+      var jetzt=(fh.rows||[]).filter(function(r){return r&&r.art==="kw"&&r.bezug_typ===a.typ&&r.bezug_ref===a.ref;}).map(function(r){return r.schluessel;});
+      for(var i=0;i<v.kws.length;i++){var kw=v.kws[i],war=v.haken.indexOf(kw)>=0,ist=jetzt.indexOf(kw)>=0;/* nur Wochen, die DIESE Sitzung umgeschaltet hat */
+        if(ist&&!war)await _vrHakenSchreiben(a,kw,false,curUser);else if(!ist&&war)await _vrHakenSchreiben(a,kw,true,curUser);}
       var n=Object.assign({},frisch);delete n[a.key];setFrisch(n);setNeu(neu+1);
       if(window.__toast)window.__toast("Rückgängig: Verrechnungsstand wie vorher");
     }catch(e){if(window.__toast)window.__toast(/HTTP403|42501|row-level/i.test(String((e&&e.message)||e))?"Nicht rückgängig gemacht: nur Büro oder Admin.":"Nicht rückgängig gemacht (Netz oder Server). Bitte erneut versuchen.","error",5000);}
@@ -31507,7 +31518,7 @@ function VerrechnungView({curUser,entries,loaded,projects,arbeitsscheine,monteur
   const umschalt=function(id,txt){var an=ansicht===id;return h("button",{type:"button","aria-pressed":an?"true":"false",onClick:function(){setAnsicht(id);setAuf({});},style:an?bpS:bsS()},txt);};
   const speichern=async function(){
     if(!ed)return;var a=auftraege.find(function(x){return x.key===ed.key;});if(!a){setEd(null);return;}
-    setEd(Object.assign({},ed,{busy:true,msg:""}));_vrMerkeVorher(a);
+    setEd(Object.assign({},ed,{busy:true,msg:""}));_vrMerkeVorher(a,{satz:true});
     try{await _vrSatzSchreiben(a,ed.voll?"":ed.bis,ed.voll,curUser);setEd(null);setNeu(neu+1);if(window.__toast)window.__toast("Verrechnungsstand gespeichert");}
     catch(e){var m=String((e&&e.message)||e||"");setEd(Object.assign({},ed,{busy:false,msg:/HTTP403|42501|row-level/i.test(m)?"Nicht gespeichert: nur Büro oder Admin dürfen den Verrechnungsstand ändern.":(/Auth:401/.test(m)?"Nicht gespeichert: Anmeldung abgelaufen. Bitte neu anmelden.":"Nicht gespeichert (Netzfehler oder Server nicht erreichbar). Bitte erneut versuchen.")}));}
   };
@@ -31574,7 +31585,7 @@ function VerrechnungView({curUser,entries,loaded,projects,arbeitsscheine,monteur
           ,h("button",{type:"button","aria-expanded":offen?"true":"false","aria-label":"Monteur-Aufteilung "+a.label,onClick:function(){var n=Object.assign({},auf);n[a.key]=!offen;setAuf(n);},style:{...bsS(),minWidth:44}},h("span",{style:{display:"inline-flex",transform:offen?"rotate(180deg)":"none"}},_ik("chevron",16)))))
       ,nurOffen&&frisch[a.key]&&!(a.offen>0)?h("div",{"data-vr-frisch":"1",role:"status",style:{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center",marginTop:8,padding:"6px 10px",borderLeft:"3px solid "+V.ac,background:V.cd,fontSize:UI.fMeta,color:V.tx}}
         ,h("span",{style:{flex:"1 1 240px",minWidth:0}},"Gerade verrechnet - bleibt sichtbar, bis du „nur offen“ neu setzt oder die Ansicht verlässt.")
-        ,darf?h("button",{type:"button","data-vr-rueckgaengig":"1",disabled:hkBusy,onClick:function(){_vrRueckgaengig(a);},"aria-label":"Rückgängig: "+a.label,style:{...bsS(),whiteSpace:"nowrap"}},"Rückgängig"):null):null
+        ,darf&&frisch[a.key].rueck?h("button",{type:"button","data-vr-rueckgaengig":"1",disabled:hkBusy,onClick:function(){_vrRueckgaengig(a);},"aria-label":"Rückgängig: "+a.label,style:{...bsS(),whiteSpace:"nowrap"}},"Rückgängig"):null):null
       ,ed&&ed.key===a.key?editZeile(a):null
       ,offen?h("div",{"data-vr-wochen":"1",style:{marginTop:8,display:"grid",gap:6}},a.wochenListe.map(function(wk){
         var st=wk.offen<=0?(wk.durchDatum?"verrechnet (Datum)":"verrechnet"):(wk.verrechnet>0?"teilweise":"offen");

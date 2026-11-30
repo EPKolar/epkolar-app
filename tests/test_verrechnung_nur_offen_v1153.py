@@ -57,7 +57,7 @@ def _index(alt=False):
     return r.stdout
 
 
-def _oeffnen(browser, url, body):
+def _oeffnen(browser, url, body, kaputt=None):
     db = {"verrechnung": [], "verrechnung_haken": []}
     daten = dict(bp.DATEN, projects=PROJ, time_entries=TE, verrechnung=db["verrechnung"], verrechnung_haken=db["verrechnung_haken"])
     log = {"schreib": [], "fehler": []}
@@ -76,6 +76,8 @@ def _oeffnen(browser, url, body):
             q = teil.split("?", 1)[1] if "?" in teil else ""
             if req.method == "OPTIONS":
                 return route.fulfill(status=204, headers={"Access-Control-Allow-Origin": "*"})
+            if req.method == "GET" and tab == kaputt:
+                return route.fulfill(status=500, content_type="application/json", body='{"message":"Test: nicht lesbar"}')
             if req.method == "GET":
                 return route.fulfill(status=200, content_type="application/json", body=json.dumps(bp._filtern(daten.get(tab, []), q)))
             log["schreib"].append(req.method + " " + tab)
@@ -124,8 +126,8 @@ def _alle_haken(s):
             break
 
 
-def _messung_haken(browser, url, body):
-    ctx, s, db, log = _oeffnen(browser, url, body)
+def _messung_haken(browser, url, body, kaputt=None):
+    ctx, s, db, log = _oeffnen(browser, url, body, kaputt)
     try:
         assert s.evaluate(NUR_OFFEN, True) is True
         bp._ruhig(s)
@@ -194,5 +196,16 @@ def test_gegenprobe_altstand_auftrag_verschwindet(browser, server):
     try:
         assert len(db["verrechnung_haken"]) == 2, db  # dieselben Haken geschrieben
         assert not z["pa100"], z  # 3.9.1142: Auftrag sofort weg - genau der Befund
+    finally:
+        ctx.close()
+
+
+def test_stand_nicht_geladen_kein_rueckgaengig(browser, server):
+    """Sicherheitspruefung 30.11.: war der Verrechnungsstand nicht lesbar, saehe 'vorher' leer aus - Rueckgaengig wuerde
+    echte Eintraege loeschen. Dann bleibt der Auftrag zwar stehen, aber OHNE Rueckgaengig."""
+    z, db, log, (ctx, s) = _messung_haken(browser, server, _index(), kaputt="verrechnung")
+    try:
+        assert len(db["verrechnung_haken"]) == 2, db
+        assert z["pa100"] and z["frisch"] == 1 and z["rueck"] == 0, z
     finally:
         ctx.close()
