@@ -38,6 +38,8 @@ import urllib.parse
 
 import pytest
 
+from _startmeldung import ist_startmeldung
+
 WURZEL = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ALT_REF = "4d5c113"  # live 3.9.1138, Stand vor dieser Kur
 
@@ -165,7 +167,7 @@ def _seite(browser, url, tabellen):
                 return route.fulfill(status=200, content_type="application/json", body=json.dumps(tabellen.get(tab, [])))
             # 3.9.1146 Versionsmessung: genau EINE Messzeile action=app_start an activity_log beim Start ist erlaubt und kein
             # Schreibvorgang der geprueften Handlung. Nur diese eine Form wird ausgenommen (Pfad + Aktion), alles andere zaehlt weiter.
-            if req.method == "POST" and pu.path.endswith("/rest/v1/activity_log") and '"action":"app_start"' in (req.post_data or ""):
+            if ist_startmeldung(req):  # 30.11.: streng - nur EINE Meldung genau der vereinbarten Form (tests/_startmeldung.py)
                 versionsmeldung.append(req.post_data)
                 return route.fulfill(status=201, content_type="application/json", body="")
             schreib.append(req.method + " " + pu.path)

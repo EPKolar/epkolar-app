@@ -28,6 +28,8 @@ import urllib.parse
 
 import pytest
 
+from _startmeldung import ist_startmeldung
+
 WURZEL = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ALT_REF = "1f3791c"
 sync_api = pytest.importorskip("playwright.sync_api")
@@ -119,7 +121,7 @@ def _seite(browser, url, breite, hoehe, index_body=None):
             return route.fulfill(status=200, content_type="application/json", body=json.dumps(TABELLEN.get(tab, [])))
         # 3.9.1146 Versionsmessung: genau EINE Zeile action=app_start an activity_log beim Start ist erlaubt (GF 29.11. "2 ja")
         # und kein Schreibvorgang der geprueften Ansicht. Nur diese Form ist ausgenommen, alles andere zaehlt weiter.
-        if req.method == "POST" and "/rest/v1/activity_log" in req.url and '"action":"app_start"' in (req.post_data or ""):
+        if ist_startmeldung(req):  # 30.11.: streng - nur EINE Meldung genau der vereinbarten Form (tests/_startmeldung.py)
             return route.fulfill(status=201, content_type="application/json", body="")
         schreib.append(req.method + " " + pu.path)
         return route.fulfill(status=200, content_type="application/json", body="[]")
