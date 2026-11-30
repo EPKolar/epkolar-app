@@ -5,6 +5,11 @@ import subprocess
 import shutil
 import pytest
 
+# 29.11.2026 (Overnight Phase 2): kein Browser-Test haengt mehr am Internet - Bibliotheken lokal, Fremdes abgewiesen.
+# Wirkt auf jeden browser.new_context() der Suite; Begruendung und Messung in tests/_netz.py.
+from _netz import installieren as _netz_installieren
+_netz_installieren()
+
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
 # Master fuer alle Subprocess-Timeouts der Suite (Node-Snippets, Bracket-Guard).

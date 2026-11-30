@@ -186,7 +186,7 @@ def _seite(browser, url, body, breite=1366, hoehe=900):
             return route.abort()
         if "supabase.co" in u:
             return route.abort()
-        return route.continue_()
+        return route.fallback()  # 29.11.: Fremdes an den Netz-Waechter (tests/_netz.py), nicht ins Internet
 
     ctx = browser.new_context(viewport={"width": breite, "height": hoehe}, service_workers="block", locale="de-AT", timezone_id="Europe/Vienna")
     ctx.add_init_script(INIT)

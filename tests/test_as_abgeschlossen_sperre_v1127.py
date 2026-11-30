@@ -81,6 +81,7 @@ try{
 }catch(e){}
 """
 
+NAV_DA = """() => [...document.querySelectorAll('button')].some(b => ((b.getAttribute('aria-label') || b.textContent || '').trim() === 'Arbeitsscheine') && b.getBoundingClientRect().height > 0)"""
 NAV_AS = """() => { const k = [...document.querySelectorAll('button')].filter(b => ((b.getAttribute('aria-label') || b.textContent || '').trim() === 'Arbeitsscheine') && b.getBoundingClientRect().height > 0);
   if (k.length) { k[0].click(); return true; } return false; }"""
 
@@ -166,9 +167,11 @@ def _seite(browser, url, rolle, index_body=None, breite=1440, hoehe=900):
     fehler = []
     seite.on("pageerror", lambda e: fehler.append(str(e)[:200]))
     seite.goto(url, wait_until="domcontentloaded")
-    seite.wait_for_timeout(4500)
+    # 29.11.2026 (Overnight Phase 2): statt fest 4,5 s + 1,5 s auf die FERTIGE Seite warten - Reiter sichtbar, dann
+    # die Liste mit dem offenen Schein. Gemessen: rote Laeufe ohne Last hatten eine nicht gestartete App (cdnjs langsam).
+    seite.wait_for_function(NAV_DA, timeout=40000)
     assert seite.evaluate(NAV_AS), "Reiter Arbeitsscheine fehlt"
-    seite.wait_for_timeout(1500)
+    seite.wait_for_function("() => document.body.innerText.indexOf('S070002') >= 0", timeout=20000)
     return ctx, seite, log, fehler
 
 

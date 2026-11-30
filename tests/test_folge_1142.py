@@ -170,7 +170,7 @@ def _seite(browser, url, tabellen):
                 return route.fulfill(status=200, content_type="text/html; charset=utf-8", body=body)
             return route.continue_()
         if pu.hostname == "cdnjs.cloudflare.com" and req.method == "GET":
-            return route.continue_()  # React & Co., SRI-gepinnt, nur lesen
+            return route.fallback()  # React & Co.: lokal aus tests/_vendor (Netz-Waechter tests/_netz.py, 29.11.)
         fremd.append(req.method + " " + (pu.hostname or "") + pu.path)
         return route.abort()
 
