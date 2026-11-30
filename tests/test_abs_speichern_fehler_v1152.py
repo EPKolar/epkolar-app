@@ -121,7 +121,7 @@ def _seite(browser, url, tabellen, antwort_abs):
                 return route.fulfill(status=200, content_type="text/html; charset=utf-8", body=body)
             return route.continue_()
         if pu.hostname == "cdnjs.cloudflare.com" and req.method == "GET":
-            return route.continue_()
+            return route.fallback()  # 30.11.: Bibliotheken lokal (Netz-Waechter tests/_netz.py), nicht ins Internet
         log["fremd"].append(req.method + " " + (pu.hostname or "") + pu.path)
         return route.abort()
 
