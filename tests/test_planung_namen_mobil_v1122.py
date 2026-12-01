@@ -156,6 +156,16 @@ ZUR_PLANUNG = r"""() => {
 
 IST_PLANUNG = r"""() => /KW\s*48\s*\/\s*2026/.test(document.body.innerText) && /Monteure, Baustellen/.test(document.body.innerText)"""
 
+# 01.12.2026 (1165): erst messen, wenn die SERVERZEILEN da sind. Vorher zeigt die Planung die eingebaute Startliste W0
+# (andere Baustellen, Mitarbeiter-IDs w2/w3) - im Torlauf unter Last gemessen: "Steinbach/Monteur 2" statt "Monteur 1/2".
+SERVER_BVH = [r["bvh"] for r in _rows()]
+HAT_SERVERZEILEN = """(bvh) => { const t = document.querySelector('[data-wp-plan]') || document.body;
+  const x = t.textContent || ''; return bvh.every(b => x.includes(b)); }"""
+
+
+def _warte_serverzeilen(s):
+    s.wait_for_function(HAT_SERVERZEILEN, arg=SERVER_BVH, timeout=15000)
+
 
 def _planung(s):
     for _ in range(8):
@@ -182,6 +192,7 @@ def _messe_handy(browser, url, index_body=None):
     ctx, s, schreib, fehler = _seite(browser, url, 390, 844, index_body)
     try:
         _planung(s)
+        _warte_serverzeilen(s)
         voll = [w["name"] for w in WORKERS]
         s.wait_for_function("(n) => document.querySelectorAll('span[title][aria-label]').length && [...document.querySelectorAll('span[title][aria-label]')].some(e => n.includes(e.getAttribute('title')))", arg=voll, timeout=15000)
         m = s.evaluate(NAMEN, voll)
@@ -236,6 +247,7 @@ def _messe_pc(browser, url, index_body=None):
     ctx, s, _, fehler = _seite(browser, url, 1280, 800, index_body)
     try:
         _planung(s)
+        _warte_serverzeilen(s)
         s.wait_for_function("() => { const t = document.querySelector('[data-wp-plan]'); return t && t.querySelectorAll('span[title]').length > 0; }", timeout=15000)
         return s.evaluate(PC_MESS), fehler
     finally:
