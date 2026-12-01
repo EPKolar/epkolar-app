@@ -12,6 +12,7 @@ Erlaubte Bereiche (Treffer zaehlen dort nicht):
   - const SACHBEARBEITER=[...]   (Werte stehen so in Arbeitsscheinen, OFFA-nah, bleibt)
   - const _fixAdminName=...       (Anzeigename-Korrektur, Entscheidung offen)
   - je 4000 Zeichen ab "function <name>" der 7 md5-geschuetzten Funktionen (Tor 4)
+  - Ruempfe der OFFA-Funktionen aus Tor 7b (byte-gleich, Kommentare eingeschlossen)
 P_ERLAUBT: Personen-Woerter, die zugleich Rollen/Allgemeinwoerter sind (mit Grund in der JSON).
 K_HEUTE: Kunden-Woerter treffen fast nur Allgemeinwoerter (Plan, Service, Elektro ...);
          deshalb Sperrklinke: kein Kunden-Wort darf NEU hinzukommen.
@@ -40,6 +41,11 @@ LISTE = os.path.join(ROOT, "tests", "namen_pruefsummen_v1168.json")
 SCHLUESSEL = os.environ.get("EPK_NAMEN_SCHLUESSEL", "C:/repos/epk-geheim/namen_hmac.key")
 GESCHUETZT = ["_ezEffTage", "_asEskalierbar", "_dispoPlan", "_maIstEhemalig", "_maWaehlbar",
               "_juprowaPush", "_juprowaSanitize"]
+OFFA = ["_juprowaSync", "_juprowaMapWorksheet", "_juprowaStartAutoSync", "_juprowaStopAutoSync",
+        "_juprowaDrainPending", "_juprowaPush", "_juprowaPushAll", "_juprowaSchedulePush",
+        "_juprowaReversMap", "_juprowaSanitize", "_juprowaResolveWorker", "_juprowaStatusUnbekannt",
+        "_juprowaPushSperre", "_juprowaPushSperreFuerId", "_asPullFresh", "_sbPatchBedingt",
+        "_jpMountAbrufFaellig", "_jpLetzterAbrufMs"]  # = Tor-7b-Liste (epk_tor7b.FUNKTIONEN, 01.12.)
 WORT = re.compile(r"[A-Za-zÄÖÜäöüß]+")
 
 
@@ -73,6 +79,10 @@ def erlaubt(src):
         i = src.find("function " + f)
         assert i >= 0, "geschuetzte Funktion fehlt: " + f
         b.append((i, i + 4000))
+    for f in OFFA:  # Tor 7b: OFFA-Ruempfe samt Kommentaren byte-gleich, Namen dort bleiben bis zur OFFA-Freigabe
+        m = re.search(r"function\s+" + re.escape(f) + r"\s*\(", src)
+        if m:  # wie Tor 7b: fehlt sie, meldet das Tor 7b (ABWESEND), nicht dieser Test
+            b.append((m.start(), _ende(src, m.start())))
     return b
 
 
@@ -138,7 +148,12 @@ def test_startliste_w0_leer_und_gegenprobe():
 # --- Rechte von Namen auf Rollen ------------------------------------------------------------
 def _cando(src):
     a = src.index("function canDo(action,user,ownerId){")
-    i, tiefe, st = src.index("{", a), 0, None
+    return src[a:_ende(src, a)]
+
+
+def _ende(src, a):
+    """Index hinter der schliessenden Klammer des Funktionsrumpfs ab Position a."""
+    i, tiefe, st = src.index("{", src.index(")", a)), 0, None
     while True:  # Klammern zaehlen, Kommentare und Zeichenketten ueberspringen
         c = src[i]
         if st:
@@ -160,7 +175,7 @@ def _cando(src):
         elif c == "}":
             tiefe -= 1
             if tiefe == 0:
-                return src[a:i + 1]
+                return i + 1
         i += 1
 
 
