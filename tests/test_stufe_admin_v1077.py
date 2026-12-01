@@ -221,7 +221,7 @@ JUPROWA_MD5 = "75f4e6af6dd8d1458b966da766143807"   # Render 1089 P3: nur Anzeige
 # Alter Wert d04b894788546b35a586f442795af90a.
 # Render 1089 P3: die zwei fetchJupConfig-Toasts ohne Emoji ("❌ Juprowa-Config" -> "Juprowa-Konfiguration") - reine Meldungstexte,
 # kein Handler/Schreibweg/Abruf geaendert. Alter Wert f2ed6cf75b4d9b3a2ca996312f9cd4d4.
-KOPF_MD5_VORHER = "8a7402229c8827766fcef4d9fa53fdeb"  # v3.9.1089 mit const isMob=ww<BP_MOB;
+KOPF_MD5_VORHER = "ee3455490aba824bd9e7ba55a95ba822"  # v3.9.1089 mit const isMob=ww<BP_MOB;
 
 
 def test_juprowa_reiter_byte_gleich(roh):

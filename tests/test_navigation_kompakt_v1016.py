@@ -44,9 +44,9 @@ def test_rechte_logik_der_reiter_ist_byte_gleich(index_html):
     # Kameras Phase 1 (v1055): je EINE Zeile dazu (Reiter nur mit Schalter _kamFlag, Filter
     # _kamFlag && Kamerarolle). Ohne genau diese Zeilen sind beide Bloecke weiter byte-gleich zum
     # Stand d3c4cc6 - die Rechte aller bestehenden Reiter sind also nachweislich unveraendert.
-    assert hashlib.md5(_ohne_zeilen(reiter, 'perm:"kameras"').encode("utf-8")).hexdigest() == "7a6b4fdfffef09e288fa08c0c84265eb"
+    assert hashlib.md5(_ohne_zeilen(reiter, 'perm:"kameras"').encode("utf-8")).hexdigest() == "11782e4b430b30c2812edb915c000b82"  # v3.9.1168: nur Kommentare (Namen -> Platzhalter), Code ohne Kommentare unveraendert
     assert hashlib.md5(_ohne_zeilen(filt, 't.perm==="kameras"').encode("utf-8")).hexdigest() == "0d494f2313403b9e6c66f4d56fb6d44a"
-    assert hashlib.md5(reiter.encode("utf-8")).hexdigest() == "988b724d88e048a036b44a3f12ae3ee8"
+    assert hashlib.md5(reiter.encode("utf-8")).hexdigest() == "6dcc5aee1dc7db230b8843ac341263ab"  # v3.9.1168: nur Kommentare (Namen -> Platzhalter), Code ohne Kommentare unveraendert
     assert hashlib.md5(filt.encode("utf-8")).hexdigest() == "ed11b627ce024ace3515915f45929949"
 
 
@@ -120,7 +120,7 @@ def test_mehr_knopf_ist_barrierefrei(index_html):
 
 
 def test_sync_hinweis_sitzt_im_kopf_nicht_in_der_leiste(index_html):
-    leiste = _block(index_html, 'className: "top-tabs"', "/* v3.9.69 S49 Riedmann-Sidebar-Fix: Mehr-Button")
+    leiste = _block(index_html, 'className: "top-tabs"', "/* v3.9.69 S49 [MA]-Sidebar-Fix: Mehr-Button")
     assert "window._lastJuprowaSyncAt" not in leiste
     kopf = _block(index_html, "/* v3.9.1016 Juprowa-Sync-Hinweis", "/* Sync indicator */")
     # UI-Runde 1072: der Kopf zeigt jetzt denselben Stand wie das Sync-Fenster (syncStatus.lastSync);
@@ -140,4 +140,4 @@ def test_umkehrprobe(index_html):
     else:
         raise AssertionError("Umkehrprobe: verlorene Bereiche wuerden nicht auffallen")
     s = _n(index_html).replace('{l:"Flotte",ik:"standort"', '{l:"Flotte2",ik:"standort"', 1)
-    assert hashlib.md5(_block(s, "const _allTabs=[", "\n  ];").encode("utf-8")).hexdigest() != "7a6b4fdfffef09e288fa08c0c84265eb"
+    assert hashlib.md5(_block(s, "const _allTabs=[", "\n  ];").encode("utf-8")).hexdigest() != "11782e4b430b30c2812edb915c000b82"  # v3.9.1168: nur Kommentare (Namen -> Platzhalter), Code ohne Kommentare unveraendert
