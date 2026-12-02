@@ -14,6 +14,9 @@ Der gemeinsame Erzeuger genXls und _n laufen ECHT mit (aus index.html geschnitte
 Warum ein Ausgabe-Test: Z9 (test_zeit_handy_z4_z9.py) prueft nur eine Quelltext-Eigenschaft ("_n(" ja, "_hK(" nein);
 Paket 13 (b24317e) hat drei Z9-Exporte geaendert, ohne dass Z9 rot wurde.
 
+GF-Freigabe 02.12.2026 (Bereitschaft 5a/5b, v3.9.1176): NUR exportWochenStz neu abgezogen (Pause als Dauer je Tag,
+Minderstunden nur im Beschaeftigungszeitraum). Die anderen 10 Exporte sind weiter der Abzug aus dfc369b.
+
 Golden neu erzeugen (nur mit GF-Freigabe einer Export-Aenderung):
   python tests/test_exporte_golden_v1114.py <pfad-zu-index.html-von-dfc369b> [ziel.json]
 """
@@ -139,7 +142,8 @@ def baue_js(src):
     ze = "\nfunction ZeiterfassungView("
     teile = [VORSPANN, _zeile(s, "function _n(v,d){"), _zeile(s, "function _ktgStd(v){")]
     # Anzeige-Formatierer, falls ein Erzeuger sie ruft (so zeigt die Umkehrprobe gegen b24317e echte Inhaltsunterschiede statt eines Absturzes)
-    for kopf in ("function _fzZahl(v){", "function fmtStd(v){", "function fmtStdEingabe(v){"):
+    # v3.9.1176: _maIstEhemalig (Austritt, Minderstunden im Wochenblatt) laeuft echt mit
+    for kopf in ("function _fzZahl(v){", "function fmtStd(v){", "function fmtStdEingabe(v){", "function _maIstEhemalig(m,heute){"):
         if kopf in s:
             i = s.index(kopf)
             teile.append(s[i:s.index("\n}", i) + 2])

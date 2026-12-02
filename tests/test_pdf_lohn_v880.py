@@ -207,9 +207,7 @@ def test_mittagspause_hat_einen_wert(index_html):
     )
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "OFFEN, Entscheidung Sebastian - kein Fehler im Fix, sondern eine Regelfrage. "
-    "Wochenblatt: eine Pausenspalte fuer eine ganze Woche ist strukturell falsch - der vorgeschlagene Fix liest nur den Montag. Das braucht eine Pausenspalte JE TAG. Entscheidung Sebastian, Handoff 28.08. Abschnitt 3."))
+# v3.9.1176: Entscheidung Sebastian 02.12.2026 (Bereitschaft 5a/5b) umgesetzt - xfail entfernt, der Test muss jetzt GRUEN sein.
 def test_pausenzeiten_spalte_ist_nicht_durchgehend_leer(index_html):
     """Die Vorlage hat eine Spalte 'Pausenzeiten von - bis'. Sie wird in beiden
     Zweigen als leeres <td> gerendert - eine Spaltenueberschrift ohne Inhalt."""
@@ -369,9 +367,7 @@ def test_jede_seite_nennt_mitarbeiter_und_zeitraum(index_html):
 
 # ───────────── BEFUND 8: halber Monat ─────────────
 
-@pytest.mark.xfail(strict=True, reason=(
-    "OFFEN, Entscheidung Sebastian - kein Fehler im Fix, sondern eine Regelfrage. "
-    "PZE-Monatsblatt rechnet Sollstunden fuer den ganzen Monat, auch bei Eintritt am 15. (~60h Minus-Saldo, den es nicht gibt); ein Austrittsdatum kennt der Code gar nicht. Braucht eine Entscheidung, wie Teilmonate zu behandeln sind. Handoff 28.08."))
+# v3.9.1176: Entscheidung Sebastian 02.12.2026 (Bereitschaft 5a/5b) umgesetzt - xfail entfernt, der Test muss jetzt GRUEN sein.
 def test_eintritt_begrenzt_das_soll(index_html):
     """_pzePdf DRUCKT das Eintrittsdatum, _pzeBuildRows RECHNET ohne es."""
     pdf = _pze_pdf(index_html)

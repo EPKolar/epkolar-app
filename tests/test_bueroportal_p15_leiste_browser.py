@@ -243,6 +243,7 @@ def _mamonat(s, name):
 
 
 # Exportwege im Mitarbeiter-Monat: (Beschriftung, Index unter gleich beschrifteten Knoepfen im Abschnitt)
+GEWOLLT_ANDERS = {"Wochen-Stundenbestätigung"}  # v3.9.1176 GF 02.12.2026, Inhalt bewusst geaendert
 EXPORTWEGE = [("Monat Excel", 0), ("Monat PDF", 0), ("Wochen-Stundenbestätigung", 0), ("Übersicht Excel", 0),
               ("PDF", 0), ("Mo 28.09.", 0), ("PZE-PDF (Lohnverrechner)", 0), ("Excel", -1), ("PDF", -1)]
 
@@ -294,6 +295,12 @@ def test_jeder_exportweg_liefert_dieselbe_datei_wie_vorher(browser, server):
         assert vorher[weg]["status"] == "ok", (weg, vorher[weg]["status"])
         assert nachher[weg]["status"] == "ok", (weg, nachher[weg]["status"])
         assert vorher[weg]["ernte"], ("Vorher-Stand lieferte nichts", weg)
+        if weg.split("#")[0] in GEWOLLT_ANDERS:
+            # v3.9.1176 GF 02.12.2026 (Bereitschaft 5a): Wochenblatt mit Pause als Dauer je Tag - Inhalt bewusst anders,
+            # Golden-Vergleich in test_exporte_golden_v1114.py. Hier: es entsteht weiter genau eine Datei gleicher Art.
+            assert [(x.get("datei"), x.get("typ")) for x in nachher[weg]["ernte"]] == [(x.get("datei"), x.get("typ")) for x in vorher[weg]["ernte"]], weg
+            assert any("Pause gesamt" in (x.get("text") or "") for x in nachher[weg]["ernte"]), weg
+            continue
         assert nachher[weg]["ernte"] == vorher[weg]["ernte"], weg
     # Belege, dass wirklich Dateien entstanden: Dateinamen der Excel-/PDF-Wege
     dateien = [x["datei"] for w in nachher.values() for x in w["ernte"] if x.get("datei")]

@@ -74,6 +74,7 @@ def _code_feld(roh):
 # wuerde die naechste Entscheid-Stelle dort durchlassen.
 ERLAUBT = {
     # DATEN
+    '.austritt===undefined){/* v3.9.117': "DATEN _pzePdf: ist das Feld geladen? (v3.9.1176, Entscheid ueber _maIstEhemalig in _pzeBuildRows)",
     '.austritt||"",stundensatz:parseFlo': "DATEN _mapWorker: Serverfeld -> Objekt",
     # v3.9.1120: Eintrag "DATEN App: Saat-Nutzlast" entfernt - der MONT->workers-Seed ist samt Nutzlast weg.
     '.austritt||""}]);     setMonteurP': "DATEN MitarbeiterView: Anlegen, lokal",

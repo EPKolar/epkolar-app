@@ -100,10 +100,12 @@ EXPORTE = {
     "generateBWB": ("  const generateBWB=", "\n  const ", None),
 }
 MD5 = {  # gemessen am Stand vor Paket 15 (803a6ce = 3.9.1117; Export-Code = live 3.9.1113) - vorher == nachher
-    "_pzePdf": "28ce27f39a9ca80a1da2459c9f56ac5a", "exportAllXls": "455bd880ba495ce2b213339f63ae24a9",
+    "_pzePdf": "56d21d08cdf5bf990d16f0fb8bf820ec",  # v3.9.1176 GF 02.12. Bereitschaft 5b: +austritt laden - vorher 28ce27f39a9ca80a1da2459c9f56ac5a
+    "exportAllXls": "455bd880ba495ce2b213339f63ae24a9",
     "exportBauwochenbericht": "5f9d538915a4fb03a775d5e3f007621f", "exportMonatPdf": "64b8b5fa3b504d0b17ecfffd3c167885",
     "exportMonatXls": "9da056ce95edf3fb89816f754da83338", "exportTagesStz": "8d9fa729062aa44f9500e87128f74f31",
-    "exportWochenStz": "d26cc4f053fea48a7819e61959523199", "genXls": "8472db9de0084b7a6cdf1a492758c930",
+    "exportWochenStz": "d45bc71c70068dffe6800a4718d64ef6",  # v3.9.1176 GF 02.12. Bereitschaft 5a/5b: Pause als Dauer je Tag, Minderstunden nur im Beschaeftigungszeitraum - vorher d26cc4f053fea48a7819e61959523199
+    "genXls": "8472db9de0084b7a6cdf1a492758c930",
     "generateBWB": "85fd68a888fd0aaca5a390129f5f157c",
 }
 

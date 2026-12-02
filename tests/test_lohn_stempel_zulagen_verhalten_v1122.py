@@ -172,7 +172,7 @@ def _pze_kern(src):
              _zeile(src, "const isoWof=(dd)=>"),
              _block(src, "function _kvTagesnorm(dow,feiertag){", "\n}")]
     for n in ("_easterSunday", "_isATFeiertag", "_pzeDayKey", "_pzeGroupByDay", "_pzeUngerade", "_pzeAutoPause",
-              "_pzeTagRow", "_pzeKW", "_resolveApprK", "_pzeBuildRows"):
+              "_pzeTagRow", "_pzeKW", "_resolveApprK", "_maIstEhemalig", "_pzeBuildRows"):  # v3.9.1176: Austritt -> Soll 0
         teile.append(_fnb(src, n))
     return VORSPANN + "\n".join(teile).replace("const isoWof=", "var isoWof=") + "\n"
 
