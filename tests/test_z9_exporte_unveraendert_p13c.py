@@ -14,7 +14,7 @@ import pytest
 
 # md5 (LF) gemessen an dfc369b (3.9.1114)
 Z9_MD5 = {
-    "exportWochenStz": "6c3871d131bfd2489fcf79a217ae2eed",  # v3.9.1176 GF 02.12.2026 (Bereitschaft 5a/5b) bewusst geaendert - vorher 008517082b7471c82a55c6fd82db0c10 (dfc369b)
+    "exportWochenStz": "f805a3d3fe7cc74feb3dc33322f74c88",  # v3.9.1176 GF 02.12.2026 (Bereitschaft 5a/5b) bewusst geaendert - vorher 008517082b7471c82a55c6fd82db0c10 (dfc369b)
     "exportTagesStz": "39060e139382e9a069db61dd9b3b8c87",
     "exportBauwochenbericht": "cf6161a7a3a46aa9fd9b28a6f953edbc",
     "exportXls": "0b58042ea3da4decf6e2071e60ce7125",
