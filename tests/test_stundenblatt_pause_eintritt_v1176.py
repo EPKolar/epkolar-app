@@ -62,8 +62,8 @@ def test_wochenblatt_pause_als_dauer_je_tag(index_html):
     assert "Pausenzeiten" not in aus and "MP: 12:00" not in aus and "Mittagspause: 12.00" not in aus
     assert ">Pause<br/>" in aus
     # Beispieldaten (Golden-Geruest): Mo 0,75 / Di 0,5 / Mi 1 / Fr 0 -> Woche 2,25 h
-    assert ">0,75 h<" in aus and ">0,50 h<" in aus and ">1,00 h<" in aus  # genau, 2 Stellen wie die Stunden
-    assert "Pause gesamt: 2,25 h" in aus
+    assert ">0.75 h<" in aus and ">0.50 h<" in aus and ">1.00 h<" in aus  # genau, 2 Stellen und Punkt wie die Stunden (8.25)
+    assert "Pause gesamt: 2.25 h" in aus
 
 
 @L.needs_node

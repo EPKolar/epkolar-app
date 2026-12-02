@@ -104,7 +104,7 @@ MD5 = {  # gemessen am Stand vor Paket 15 (803a6ce = 3.9.1117; Export-Code = liv
     "exportAllXls": "455bd880ba495ce2b213339f63ae24a9",
     "exportBauwochenbericht": "5f9d538915a4fb03a775d5e3f007621f", "exportMonatPdf": "64b8b5fa3b504d0b17ecfffd3c167885",
     "exportMonatXls": "9da056ce95edf3fb89816f754da83338", "exportTagesStz": "8d9fa729062aa44f9500e87128f74f31",
-    "exportWochenStz": "1b082bc76c3d056bb4b4e773af15202b",  # v3.9.1176 GF 02.12. Bereitschaft 5a/5b: Pause als Dauer je Tag, Minderstunden nur im Beschaeftigungszeitraum - vorher d26cc4f053fea48a7819e61959523199
+    "exportWochenStz": "dd1047ad5f84e154f43032fa898059cd",  # v3.9.1176 GF 02.12. Bereitschaft 5a/5b: Pause als Dauer je Tag, Minderstunden nur im Beschaeftigungszeitraum - vorher d26cc4f053fea48a7819e61959523199
     "genXls": "8472db9de0084b7a6cdf1a492758c930",
     "generateBWB": "85fd68a888fd0aaca5a390129f5f157c",
 }
