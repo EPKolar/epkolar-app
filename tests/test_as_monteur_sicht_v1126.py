@@ -182,11 +182,13 @@ WORKERS = [{"id": "w1", "name": "Max Mustermann", "role": "Monteur"}]
 EINTRAG = {"id": "e1", "worker_id": "w1", "date": "2026-11-23", "arbeitsschein_id": "A5", "hours": 2,
            "von": "07:00", "bis": "09:00", "pause": 0, "taetigkeit": "Montage"}  # auf einem ABGERECHNETEN Schein
 
+# 22.12.2026: exp aus UHR statt Date.now() - Init laeuft vor der festen Uhr mit echter Zeit; ab ~25 Tagen
+# Abstand ueberlief setTimeout in der App (sofortiger Token-Refresh, POST /auth/v1/token). Siehe test_folge_1142.
 INIT = """
 try{
   var b=function(s){return btoa(s).replace(/=+$/,'');};
-  var jwt=b(JSON.stringify({alg:"HS256",typ:"JWT"}))+"."+b(JSON.stringify({sub:"1",role:"authenticated",exp:Math.floor(Date.now()/1000)+86400}))+".sig";
-  localStorage.setItem('epkolar_auth',JSON.stringify({at:jwt,rt:"r",exp:Date.now()+86400000}));
+  var jwt=b(JSON.stringify({alg:"HS256",typ:"JWT"}))+"."+b(JSON.stringify({sub:"1",role:"authenticated",exp:Math.floor(new Date("2026-11-23T09:00:00").getTime()/1000)+86400}))+".sig";
+  localStorage.setItem('epkolar_auth',JSON.stringify({at:jwt,rt:"r",exp:new Date("2026-11-23T09:00:00").getTime()+86400000}));
   localStorage.setItem('epkolar_user',JSON.stringify({id:"1",username:"mm",name:"Max Mustermann",role:"__ROLLE__",monteurId:"w1",monteur_id:"w1",permissions:[],perms_override:{}}));
 }catch(e){}
 """

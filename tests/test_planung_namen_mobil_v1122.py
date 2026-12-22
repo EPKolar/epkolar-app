@@ -63,11 +63,13 @@ def _rows():
 USER = {"id": "1", "name": "Test Admin", "username": "admin", "email": "t@x", "role": "admin", "active": True,
         "monteur_id": None, "permissions": [], "perms_override": {}, "locked": False}
 
+# 22.12.2026: exp aus UHR statt Date.now() - Init laeuft vor der festen Uhr mit echter Zeit; ab ~25 Tagen
+# Abstand ueberlief setTimeout in der App (sofortiger Token-Refresh, POST /auth/v1/token). Siehe test_folge_1142.
 INIT = """
 try{
   var b=function(s){return btoa(s).replace(/=+$/,'');};
-  var jwt=b(JSON.stringify({alg:"HS256",typ:"JWT"}))+"."+b(JSON.stringify({sub:"1",role:"authenticated",exp:Math.floor(Date.now()/1000)+86400}))+".sig";
-  localStorage.setItem('epkolar_auth',JSON.stringify({at:jwt,rt:"r",exp:Date.now()+86400000}));
+  var jwt=b(JSON.stringify({alg:"HS256",typ:"JWT"}))+"."+b(JSON.stringify({sub:"1",role:"authenticated",exp:Math.floor(new Date("2026-11-26T09:00:00").getTime()/1000)+86400}))+".sig";
+  localStorage.setItem('epkolar_auth',JSON.stringify({at:jwt,rt:"r",exp:new Date("2026-11-26T09:00:00").getTime()+86400000}));
   localStorage.setItem('epkolar_user',JSON.stringify({id:"1",username:"admin",name:"Test Admin",role:"admin",permissions:[],perms_override:{}}));
 }catch(e){}
 """
