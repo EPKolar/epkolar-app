@@ -56,8 +56,9 @@ const fahrzeuge = await fzRes.json();
 // ── Backup vor --go ──
 if (GO) {
   const withFotos = fahrzeuge.filter(f => (f.tank_log || "").includes("data:image"));
-  mkdirSync(new URL("./docs/db/", import.meta.url), { recursive: true });
-  const bpath = new URL("./docs/db/tank-log-backup-prego-" + new Date().toISOString().slice(0, 10) + ".json", import.meta.url);
+  // Sicherung NIE ins (oeffentliche) Repo: Ordner neben dem Repo, nicht in docs/db.
+  mkdirSync(new URL("../epk-sicherungen/", import.meta.url), { recursive: true });
+  const bpath = new URL("../epk-sicherungen/tank-log-backup-prego-" + new Date().toISOString().slice(0, 10) + ".json", import.meta.url);
   writeFileSync(bpath, JSON.stringify(withFotos.map(f => ({ id: f.id, kennzeichen: f.kennzeichen, tank_log: f.tank_log })), null, 2), "utf-8");
   console.log("Backup geschrieben:", withFotos.length, "Fahrzeuge →", bpath.pathname);
 }

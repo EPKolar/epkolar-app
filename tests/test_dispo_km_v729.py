@@ -9,7 +9,7 @@ Kaskade `_dispoStrecke(plzA,plzB,geoMap,matrix)`:
   3. plz_geo-Zentroid beide bekannt: Haversine*Strassenfaktor -> "~N km".
   4. sonst (andere PLZ, keine Daten): km unbekannt -> "? km"; FAHRZEIT nie 0, min = DISPO_INNERORTS_MIN.
 plz_geo/plz_distanz sind live LEER -> Code muss jetzt "~2 km"/"? km" liefern und mit gefuellten Tabellen
-automatisch echte km (kein neuer Push). Testfall S075327 Karin Pfeiler (PLZ != 3470, keine Daten) -> "? km".
+automatisch echte km (kein neuer Push). Testfall S075327 Erika Muster (PLZ != 3470, keine Daten) -> "? km".
 """
 import subprocess
 
