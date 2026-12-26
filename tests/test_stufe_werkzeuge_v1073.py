@@ -389,7 +389,7 @@ def test_umkehr_kleine_sterne_waeren_rot(roh):
 # ── Ausleihe unveraendert (1062/1063) ───────────────────────────────────────
 # v3.9.1180 (GF 26.12., Werkzeug wie ON!Track): wzSelfOut/wzSelfIn schreiben jetzt den Verlauf je Geraet (_wzVlBuchen) und wzSelfOut warnt vor faelliger Kalibrierung - Pruefsummen bewusst neu gesetzt; das Ausleihverhalten selbst (bedingter PATCH, Warteschlange, Konflikt) pruefen test_archiv_historie_v1062 + test_werkzeug_verlauf_v1180.
 AUSLEIHE = {
-    "  const wzSelfOut=(id)=>": "c1cd012c30bebbb84f01c31f74a6f652",
+    "  const wzSelfOut=(id)=>": "4dce30fb4cc51fdc10b04dab5f97dcd2",
     "  const wzSelfIn=(id)=>": "0dc95e2e5f74d2c74668ac1ce9e35950",
     "  const _wzQuickBtn=(w)=>": "7d3a0e21834b9fb95f27dfb87a641a27",
 }

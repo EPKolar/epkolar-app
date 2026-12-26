@@ -378,10 +378,12 @@ var online=true;function _netzOnline(){return online;}
 function setWerkzeuge(fn){WZ=fn(WZ);_wzRef.current=WZ;}var SC=null;function setScannedWz(fn){SC=fn(SC);}
 var curUser={name:"Anna",monteurId:"A"};var _myMid="A";var pushNotif=function(){};
 var VL=[];function _wzVlBuchen(w,art,q,z){VL.push({id:w&&w.id,art:art,q:q,bei:(z&&z.nurWennBei)||""});}
+function _wzKalibFaellig(){return false;}
 """
 # v3.9.1180: wzSelfOut bucht seit dem Verlauf je Geraet _wzVlBuchen (eigene Warteschlangen-Zeile,
 # Inhalt prueft test_werkzeug_verlauf_v1180). Hier nur als Aufzeichnung, damit die Zaehlungen dieser
-# Datei weiter allein die werkzeuge-PUTs messen.
+# Datei weiter allein die werkzeuge-PUTs messen. _wzKalibFaellig: Rueckfrage bei faelliger Kalibrierung
+# (v3.9.1180 Punkt 2, geprueft in test_werkzeug_kalib_erinnerung_v1180) - die Geraete hier haben keinen Termin.
 
 
 def _self_out(q):
