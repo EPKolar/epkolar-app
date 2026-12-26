@@ -223,13 +223,18 @@ def test_reparaturknopf_nur_mit_recht(wz):
 
 
 def test_schreibwege_byte_gleich(wz):
-    """Die PUT-Koerper aller Ein/Aus-Wege stehen unveraendert."""
+    """Die PUT-Koerper aller Ein/Aus-Wege stehen unveraendert.
+
+    v3.9.1180 Punkt 3 (Uebernahme bestaetigen): jeder Weg haengt NUR ..._wzUebernahmeFeld(...) an - ohne
+    Spalte uebernahme_offen ist das {} und der Koerper derselbe wie vorher (geprueft in
+    test_werkzeug_uebernahme_v1180 und test_konsistenz_v1051). Die Grundfelder stehen weiter woertlich hier."""
     for s in (
-        'SQ.push({url:"/api/werkzeuge/"+id,method:"PUT",body:{status:"ausgegeben",zugewiesen:monteurId,projekt:projektId||"",standort:"Baustelle"}});',
-        'SQ.push({url:"/api/werkzeuge/"+id,method:"PUT",body:{status:"verfuegbar",zugewiesen:"",projekt:"",standort:"Lager"}});',
-        'const _patch={status:"ausgegeben",zugewiesen:_myMid,standort:"Baustelle"};',
-        'const _patch={status:"verfuegbar",zugewiesen:"",projekt:"",standort:"Lager"};',
-        'const _patch={status:"ausgegeben",zugewiesen:monteurId,standort:"Baustelle"};',
+        'SQ.push({url:"/api/werkzeuge/"+id,method:"PUT",body:{status:"ausgegeben",zugewiesen:monteurId,projekt:projektId||"",standort:"Baustelle",..._ue}});',
+        'SQ.push({url:"/api/werkzeuge/"+id,method:"PUT",body:{status:"verfuegbar",zugewiesen:"",projekt:"",standort:"Lager",..._ue}});',
+        'const _patch={status:"ausgegeben",zugewiesen:_myMid,standort:"Baustelle",..._wzUebernahmeFeld(_wzRef.current,false)};',
+        'const _patch={status:"verfuegbar",zugewiesen:"",projekt:"",standort:"Lager",..._wzUebernahmeFeld(_wzRef.current,false)};',
+        'const _patch={status:"verfuegbar",zugewiesen:"",projekt:"",standort:"Lager",..._wzUebernahmeFeld(werkzeuge,false)};',
+        'const _patch={status:"ausgegeben",zugewiesen:monteurId,standort:"Baustelle",..._wzUebernahmeFeld(werkzeuge,true)};',
         'const _patch={status:"reparatur",standort:"Werkstatt/Service"};',
         "const checkout=(id,monteurId,projektId)=>{if(!canDo(\"wz_edit\",curUser))return;",
         "const checkin=id=>{if(!canDo(\"wz_edit\",curUser))return;",

@@ -379,11 +379,13 @@ function setWerkzeuge(fn){WZ=fn(WZ);_wzRef.current=WZ;}var SC=null;function setS
 var curUser={name:"Anna",monteurId:"A"};var _myMid="A";var pushNotif=function(){};
 var VL=[];function _wzVlBuchen(w,art,q,z){VL.push({id:w&&w.id,art:art,q:q,bei:(z&&z.nurWennBei)||""});}
 function _wzKalibFaellig(){return false;}
+function _wzUebernahmeFeld(){return {};}
 """
 # v3.9.1180: wzSelfOut bucht seit dem Verlauf je Geraet _wzVlBuchen (eigene Warteschlangen-Zeile,
 # Inhalt prueft test_werkzeug_verlauf_v1180). Hier nur als Aufzeichnung, damit die Zaehlungen dieser
 # Datei weiter allein die werkzeuge-PUTs messen. _wzKalibFaellig: Rueckfrage bei faelliger Kalibrierung
 # (v3.9.1180 Punkt 2, geprueft in test_werkzeug_kalib_erinnerung_v1180) - die Geraete hier haben keinen Termin.
+# _wzUebernahmeFeld: wie ohne Spalte uebernahme_offen (v3.9.1180 Punkt 3) - der PUT-Koerper bleibt der alte.
 
 
 def _self_out(q):
@@ -483,7 +485,9 @@ def test_warteschlange_erkennt_konflikt(tmp_path):
 def test_wz_projekt_und_pins_unberuehrt():
     q = _q()
     # projekt: Ausgabe per Scan setzt es auch nicht - Semantik unklar, bewusst unveraendert
-    assert 'const _patch={status:"ausgegeben",zugewiesen:_myMid,standort:"Baustelle"};' in q
+    # v3.9.1180 Punkt 3: dazu kommt NUR das Feld uebernahme_offen:false, und nur wenn die Spalte existiert
+    # (_wzUebernahmeFeld liefert sonst {} - der Koerper ist dann byte-gleich der alte, siehe test_wz_selbstausleihe_echt).
+    assert 'const _patch={status:"ausgegeben",zugewiesen:_myMid,standort:"Baustelle",..._wzUebernahmeFeld(_wzRef.current,false)};' in q
     assert "86400000" not in _wz_helfer(q) and "86400000" not in _self_out(q)
 
 

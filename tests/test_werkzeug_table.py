@@ -66,5 +66,7 @@ def test_werkzeug_isMob_responsive_font():
     """Werkzeug-Tabelle muss isMob für responsive font-size nutzen (Phase v3.8.55)."""
     text = INDEX.read_text(encoding='utf-8')
     # Mindestens 1 isMob?N:M-Pattern im WerkzeugView-Bereich
-    m = re.search(r'function WerkzeugView\([\s\S]{0,25000}?isMob\s*\?\s*\d+\s*:\s*\d+', text)
+    # v3.9.1180: Fenster 25000 -> 40000. Verlauf je Geraet, Uebernahme und Kalibrier-Warnung stehen in den
+    # Ausgabe-Handlern VOR _wzQuickBtn (dem ersten isMob?N:M) - der Abstand lag danach bei ~24.950 Zeichen.
+    m = re.search(r'function WerkzeugView\([\s\S]{0,40000}?isMob\s*\?\s*\d+\s*:\s*\d+', text)
     assert m, 'WerkzeugView muss isMob?N:M für Schrift nutzen'
