@@ -161,6 +161,7 @@ def _ausgeben_onclick(index_html):
 WZ_LAUF = r"""
 var canDo=function(){return true;},curUser={},werkzeuge=[],monteure=[{id:"M1",n:"Max"}];
 var setWerkzeuge=function(){},pushNotif=function(){};
+var _wzVlBuchen=function(){};/* v3.9.1180: checkout bucht den Verlauf je Geraet (eigene Warteschlangen-Zeile, geprueft in test_werkzeug_verlauf_v1180) - hier zaehlen weiter nur die werkzeuge-PUTs */
 var LOG=null;
 var SQ={push:function(x){LOG.writes.push(JSON.parse(JSON.stringify(x)));}};
 var document={getElementById:function(id){return id===LOG.selId?{value:LOG.sel}:null;}};

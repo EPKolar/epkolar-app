@@ -377,7 +377,11 @@ var _wzRef={current:WZ};var SQ={l:[],push:function(x){this.l.push(x);}};
 var online=true;function _netzOnline(){return online;}
 function setWerkzeuge(fn){WZ=fn(WZ);_wzRef.current=WZ;}var SC=null;function setScannedWz(fn){SC=fn(SC);}
 var curUser={name:"Anna",monteurId:"A"};var _myMid="A";var pushNotif=function(){};
+var VL=[];function _wzVlBuchen(w,art,q,z){VL.push({id:w&&w.id,art:art,q:q,bei:(z&&z.nurWennBei)||""});}
 """
+# v3.9.1180: wzSelfOut bucht seit dem Verlauf je Geraet _wzVlBuchen (eigene Warteschlangen-Zeile,
+# Inhalt prueft test_werkzeug_verlauf_v1180). Hier nur als Aufzeichnung, damit die Zaehlungen dieser
+# Datei weiter allein die werkzeuge-PUTs messen.
 
 
 def _self_out(q):
