@@ -254,6 +254,8 @@ REITER_SOLL = [
     ("liste", "liste", "Liste", A_CHIPS),
     ("checkout", "export", "Check-In/Out", '"Werkzeug ausgeben"'),
     ("kalib", "werkzeug", "Service", '"Geräte-Serviceheft"'),
+    # v3.9.1180 Punkt 4 (GF 26.12.2026): sechster Reiter Bestandspruefung, nur mit wz_edit (wie Check-In/Out)
+    ("bestand", "checkliste", "Bestandsprüfung", "'data-wz-bestand': \"1\""),
     ("form", "plus", "Neu",
      'editId?"Gerät bearbeiten":"Neues Gerät anlegen"'),
 ]
@@ -592,7 +594,8 @@ def test_alle_vier_kopfknoepfe_stehen_in_einer_zeile(wz):
 # ───────────────────────────────────────────────────────────────────────────
 def test_fuenf_reiter_ergeben_sich_aus_der_liste(wz, node_exe, tmp_path):
     ist = reiter(wz, node_exe, tmp_path)
-    assert len(ist) == 5, "%d Reiter statt 5: %r" % (
+    # v3.9.1180: 6 statt 5 - Reiter Bestandspruefung (Punkt 4) ist dazugekommen
+    assert len(ist) == 6, "%d Reiter statt 6: %r" % (
         len(ist), [k for k, _i, _l in ist])
     assert [k for k, _i, _l in ist] == [k for k, _i, _l, _a in REITER_SOLL], (
         "Kennungen oder Reihenfolge der Reiter geaendert: %r"
@@ -642,8 +645,9 @@ def test_die_rechte_schalten_zwei_reiter_ab(wz, node_exe, tmp_path):
         % [k for k, _i, _l in ohne])
     nur_checkout = reiter(wz, node_exe, tmp_path, darf_checkout=True,
                           ist_admin=False, name="reiter_ck.js")
+    # v3.9.1180: Bestandspruefung haengt am selben Recht wie Check-In/Out (wz_edit)
     assert [k for k, _i, _l in nur_checkout] == ["scan", "liste", "checkout",
-                                                 "kalib"], nur_checkout
+                                                 "kalib", "bestand"], nur_checkout
 
 
 def test_der_reiter_form_beschriftet_sich_nach_editid(wz, node_exe, tmp_path):

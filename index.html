@@ -3659,6 +3659,7 @@ async function _translateAndExec(url,method,body){
 
   /* v3.9.1180 Verlauf je Geraet: nur anhaengen (POST, id vom Geraet -> ON CONFLICT DO NOTHING). Fehlt die Tabelle (Satz W1 noch nicht eingespielt): verwerfen statt wiederholen (_wzVerlaufSenden). */
   if(resource==="wz-verlauf"&&method==="POST")return _wzVerlaufSenden(body);
+  if(resource==="wz-bestandspruefung"&&idOrSub&&method==="PUT")return _wzBpSenden(idOrSub,body);/* v3.9.1180 Punkt 4 Bestandspruefung (upsert, siehe _wzBpSenden) */
 
   // WZ-Service + FZ-Termine: POST with sub-ID
   if(resource==="wz-service"&&idOrSub&&method==="POST"){
@@ -5946,6 +5947,43 @@ function _wzKalibHinweisText(stufe,eintraege){var n=eintraege.length;var liste=e
    zweite Bestaetigung (false). Jede Rueckgabe setzt false. Das Feld geht NUR in den PUT, wenn die Spalte in den geladenen Zeilen steht (_wzHatSpalte). */
 function _wzUebernahmeFeld(liste,offen){return _wzHatSpalte(liste,"uebernahme_offen")?{uebernahme_offen:!!offen}:{};}
 function _wzUebernahmeStand(w,rows){if(!w||!w.zugewiesen)return "";if(w.uebernahme_offen===true)return "offen";if(w.status!=="ausgegeben")return "";var r=_wzVerlaufFuer(rows,w.id);var l=r[r.length-1];return (l&&l.art==="uebernahme_abgelehnt"&&l.person===w.zugewiesen)?"abgelehnt":"";}
+/* v3.9.1180 Punkt 4 BESTANDSPRUEFUNG. Ort waehlen (Lager, Baustelle = Projekt, Person), Geraete scannen oder Nummer tippen (iPhone hat keinen BarcodeDetector),
+   Ergebnis gefunden / unerwartet / fehlt. Unterbrochen = abgeschlossen_am leer, laesst sich fortsetzen (Geraet: localStorage, andere Geraete: Server).
+   DIE PRUEFUNG AENDERT NIE status ODER zugewiesen - sie schreibt ausschliesslich wz_bestandspruefung.
+   Erwartet (Soll): Lager = status verfuegbar; Baustelle = ausgegeben mit projekt = Projekt; Person = zugewiesen = Person. Stillgelegt/verloren nie. */
+var WZ_BP_ORTE={lager:"Lager",baustelle:"Baustelle",person:"Person"};
+function _wzBpSoll(liste,ortArt,ortRef){var r=String(ortRef||"");return (liste||[]).filter(function(w){if(!w||!w.id||w.status==="stillgelegt"||w.status==="verloren")return false;
+  if(ortArt==="lager")return w.status==="verfuegbar";if(ortArt==="baustelle")return !!r&&w.status==="ausgegeben"&&String(w.projekt||"")===r;if(ortArt==="person")return !!r&&String(w.zugewiesen||"")===r;return false;}).map(function(w){return w.id;});}
+function _wzBpErgebnis(liste,ortArt,ortRef,gescannt){var soll=_wzBpSoll(liste,ortArt,ortRef);var s={};soll.forEach(function(id){s[id]=1;});var g=[],seen={};(gescannt||[]).forEach(function(id){id=String(id||"");if(id&&!seen[id]){seen[id]=1;g.push(id);}});
+  return {gefunden:g.filter(function(id){return s[id];}),unerwartet:g.filter(function(id){return !s[id];}),fehlt:soll.filter(function(id){return !seen[id];})};}
+/* Code -> Geraet: zuerst genau (Barcode, Inventar-Nr., Seriennr., id), dann Teil der Inventar-Nr. (getippt "E001" / QR mit Adresse drumherum) - aber nur bei GENAU einem Treffer. Zwei moegliche Geraete = keins (eine Pruefung darf nicht raten). */
+function _wzCodeZuWerkzeug(liste,code){var raw=String(code||"").trim();var c=raw.toUpperCase();if(!c)return null;var L=(liste||[]).filter(Boolean);
+  for(var i=0;i<L.length;i++){var w=L[i];var bc=String(w.barcode||"").toUpperCase(),inv=String(w.inventarnr||"").toUpperCase(),ser=String(w.seriennr||"").toUpperCase();if((bc&&bc===c)||(inv&&inv===c)||(ser&&ser===c)||w.id===raw)return w;}
+  if(c.length<3)return null;var t=L.filter(function(w){var inv=String(w.inventarnr||"").toUpperCase();return inv.length>=3&&(inv.indexOf(c)>=0||c.indexOf(inv)>=0);});return t.length===1?t[0]:null;}
+function _wzBpZeile(p){if(!p||!p.id||!Object.prototype.hasOwnProperty.call(WZ_BP_ORTE,p.ort_art))return null;var s=function(v){return v==null?"":String(v);};
+  return {id:s(p.id),ort_art:p.ort_art,ort_ref:p.ort_art==="lager"?"":s(p.ort_ref),gestartet_von:s(p.gestartet_von),gestartet_am:p.gestartet_am||new Date().toISOString(),abgeschlossen_am:p.abgeschlossen_am||null,gescannt:(Array.isArray(p.gescannt)?p.gescannt:[]).map(String),ergebnis:p.ergebnis||null,updated_at:new Date().toISOString()};}
+function _wzBpAusZeile(z){if(!z||!z.id)return null;var j=function(v,d){if(v==null)return d;if(typeof v==="string"){try{return JSON.parse(v);}catch(e){return d;}}return v;};var g=j(z.gescannt,[]);
+  return {id:String(z.id),ort_art:z.ort_art,ort_ref:z.ort_ref||"",gestartet_von:z.gestartet_von||"",gestartet_am:z.gestartet_am||"",abgeschlossen_am:z.abgeschlossen_am||null,gescannt:Array.isArray(g)?g.map(String):[],ergebnis:j(z.ergebnis,null)};}
+/* Warteschlange -> DB: upsert (merge-duplicates) mit der Geraete-id. Fehlt die Tabelle: verwerfen. Eine abgeschlossene Pruefung sperrt der Zeilenschutz
+   (Update nur solange abgeschlossen_am leer): kommt nach verlorener Antwort dieselbe Sendung noch einmal, ist das 403/42501 - dann nachlesen, und steht sie
+   abgeschlossen da, gilt der Eintrag als erledigt (kein fuenffaches Wiederholen, keine Falschwarnung). */
+async function _wzBpSenden(id,body){
+  if(_WZ_DB.bp===false)return {ok:1,skipped:"wz_bestandspruefung_fehlt"};
+  var z=_wzBpZeile(Object.assign({},body||{},{id:id}));
+  if(!z)return {ok:1,skipped:"wz_bestandspruefung_ungueltig"};
+  try{await _sbUpsert("wz_bestandspruefung",[z],true);_WZ_DB.bp=true;}
+  catch(e){
+    if(_wzTabFehlt(e)){_WZ_DB.bp=false;return {ok:1,skipped:"wz_bestandspruefung_fehlt"};}
+    if(/^HTTP403|42501/.test(String((e&&e.message)||e))){var ist=await _sbGet("wz_bestandspruefung","id=eq."+encodeURIComponent(z.id)+"&select=id,abgeschlossen_am");if(Array.isArray(ist)&&ist[0]&&ist[0].abgeschlossen_am)return {ok:1,skipped:"wz_bestandspruefung_abgeschlossen"};}
+    throw e;
+  }
+  return {ok:1};
+}
+async function _wzBpLaden(filter){
+  if(_WZ_DB.bp===false)return {status:"fehlt",rows:[]};
+  try{var r=await _sbGetOrder("wz_bestandspruefung","gestartet_am.desc",filter);if(r&&r.__rlsFehler)return {status:"fehler",rows:[]};_WZ_DB.bp=true;return {status:"da",rows:Array.isArray(r)?r:[]};}
+  catch(e){if(_wzTabFehlt(e)){_WZ_DB.bp=false;return {status:"fehlt",rows:[]};}return {status:"fehler",rows:[]};}
+}
 /* @WZ1180-ENDE (Tests schneiden den Helferblock von var _WZ_DB bis hier) */
 /* v3.9.1049 Werkzeuge-Bedienung (Monteur am Telefon, Buero am Tablet): reine Helfer - EINE Quelle fuer Suche, "Bei mir" und Chip-Filter. Suche faltet ueber _matFold (dieselbe Umlaut-Faltung wie die Materialsuche: "saege", "säge" und "sage" finden dasselbe); jedes Wort muss vorkommen (UND). Felder: Name, Inventar-Nr., Seriennr., Barcode, Kategorie, Standort, Notizen, Person. "Bei mir" = zugewiesen an die eigene Monteur-Id (curUser.monteurId) - ohne Id gibt es kein "mein". _wzStartChip: Monteure (ohne wz_edit) mit Monteur-Id landen auf "Bei mir"; ein gespeichertes "meine" ohne Id faellt auf "alle" zurueck (sonst leere Liste ohne sichtbaren Grund). _wzKlebTop: Klebe-Kante der Suchleiste je Breite - bis 600 px rollt .main-pad mit 10 px Innenabstand, bis 1199 px mit 20 px (Chrome klebt an der Inhaltskante, siehe Wochenplan-Kopf); ab 1200 rollt das Dokument, dort klebt nichts (null). */
 function _wzSuchText(w,person){if(!w)return "";var k=WZ_KAT[w.kat];return _matFold([w.name,w.inventarnr,w.seriennr,w.barcode,k&&k.l,w.standort,w.notizen,person].filter(function(x){return x!=null&&x!=="";}).join(" "));}
@@ -37908,6 +37946,93 @@ function WerkzeugView({werkzeuge,setWerkzeuge,monteure,ww,curUser,pushNotif,proj
       , React.createElement('button', { onClick: ()=>_wzUebernahme(w,false), style: {...bsS(),minHeight:48,padding:"8px 16px"}}, "Ablehnen")
     ))
   );};
+  /* v3.9.1180 Punkt 4: Bestandspruefung. Zustand: bp = laufende Pruefung; bpListe = offene (unterbrochene) je id, auf dem Geraet gemerkt; bpFertig = abgeschlossene.
+     Server-Schreiben ueber die Warteschlange (PUT /api/wz-bestandspruefung/<id> -> upsert): beim Start, 5 s nach dem letzten Scan, beim Unterbrechen und beim Abschliessen. */
+  const _wzBpLsK="epk_wz_bp_"+((curUser&&curUser.id)||"");
+  const _wzBpLs=(k,d)=>{try{const o=JSON.parse(localStorage.getItem(k)||"null");return o==null?d:o;}catch(e){return d;}};
+  const [bp,setBp]=_react.useState.call(void 0, null);const [bpListe,setBpListe]=_react.useState.call(void 0, ()=>_wzBpLs(_wzBpLsK,{}));const [bpFertig,setBpFertig]=_react.useState.call(void 0, ()=>_wzBpLs(_wzBpLsK+"_fertig",[]));
+  const [bpStand,setBpStand]=_react.useState.call(void 0, _WZ_DB.bp===false?"fehlt":"");const [bpArt,setBpArt]=_react.useState.call(void 0, "lager");const [bpOrt,setBpOrt]=_react.useState.call(void 0, "");const [bpCode,setBpCode]=_react.useState.call(void 0, "");const [bpMsg,setBpMsg]=_react.useState.call(void 0, "");const [bpZeige,setBpZeige]=_react.useState.call(void 0, "");
+  const _bpRef=_react.useRef.call(void 0, null);_bpRef.current=bp;const _bpLetzt=_react.useRef.call(void 0, {code:"",t:0});const _bpTimer=_react.useRef.call(void 0, null);const _bpScanRef=_react.useRef.call(void 0, null);
+  const _bpAktiv=_react.useRef.call(void 0, false);_bpAktiv.current=sub==="bestand"?!!bp:false;
+  _react.useEffect.call(void 0, ()=>{try{localStorage.setItem(_wzBpLsK,JSON.stringify(bpListe||{}));}catch(e){console.warn('[wz-bp]',e&&e.message||e);}},[bpListe]);
+  _react.useEffect.call(void 0, ()=>{try{localStorage.setItem(_wzBpLsK+"_fertig",JSON.stringify((bpFertig||[]).slice(0,10)));}catch(e){console.warn('[wz-bp]',e&&e.message||e);}},[bpFertig]);
+  _react.useEffect.call(void 0, ()=>{if(sub!=="bestand"||!_wzVlErlaubt(curUser))return;let a=true;
+    _wzBpLaden("abgeschlossen_am=is.null").then(r=>{if(!a)return;setBpStand(r.status);if(r.rows.length)setBpListe(l=>{const n={...(l||{})};r.rows.forEach(z=>{const p=_wzBpAusZeile(z);if(!p)return;const lo=n[p.id];if(!lo||(lo.gescannt||[]).length<p.gescannt.length)n[p.id]=p;});return n;});});
+    _wzBpLaden("abgeschlossen_am=not.is.null&limit=10").then(r=>{if(!a||!r.rows.length)return;const fs=r.rows.map(_wzBpAusZeile).filter(Boolean);setBpListe(l=>{const n={...(l||{})};let ge=false;fs.forEach(p=>{if(n[p.id]){delete n[p.id];ge=true;}});return ge?n:l;});setBpFertig(x=>{const ids=new Set((x||[]).map(y=>y.id));return [...(x||[]),...fs.filter(p=>!ids.has(p.id))].sort((p,q)=>String(q.abgeschlossen_am||"").localeCompare(String(p.abgeschlossen_am||""))).slice(0,10);});});
+    return ()=>{a=false;};},[sub]);
+  /* Kamera: der Video-Knoten entsteht erst, wenn scanning=true gerendert ist - startScan setzte srcObject vorher (videoRef noch leer). Hier nachgezogen, fuer QR-Scan und Bestandspruefung. */
+  _react.useEffect.call(void 0, ()=>{const v=videoRef.current;if(scanning&&v&&streamRef.current&&v.srcObject!==streamRef.current){v.srcObject=streamRef.current;try{const pr=v.play();if(pr&&pr.catch)pr.catch(()=>{});}catch(e){console.warn('[wz-kamera]',e&&e.message||e);}}},[scanning,sub]);
+  /* @WZBP-HANDLER-START */
+  const _bpSenden=(p)=>{if(!p||_WZ_DB.bp===false||!_wzVlErlaubt(curUser))return;const z=_wzBpZeile(p);if(z)SQ.push({url:"/api/wz-bestandspruefung/"+encodeURIComponent(p.id),method:"PUT",body:z});};
+  const _bpSpaeter=(p)=>{if(_bpTimer.current)clearTimeout(_bpTimer.current);_bpTimer.current=setTimeout(()=>{_bpTimer.current=null;const a=_bpRef.current;_bpSenden(a&&a.id===p.id?a:p);},5000);};
+  const _bpSetzen=(p)=>{_bpRef.current=p;setBp(p);setBpListe(l=>({...(l||{}),[p.id]:p}));};
+  const _bpStarten=()=>{if(_bpRef.current)return;if(bpArt!=="lager"&&!bpOrt){if(window.__toast)window.__toast(bpArt==="baustelle"?"Bitte zuerst die Baustelle wählen":"Bitte zuerst die Person wählen","warn");return;}const p={id:_wzNeueId("wzbp"),ort_art:bpArt,ort_ref:bpArt==="lager"?"":String(bpOrt),gestartet_von:String((curUser&&(curUser.monteurId||curUser.id))||""),gestartet_am:new Date().toISOString(),abgeschlossen_am:null,gescannt:[],ergebnis:null};_bpSetzen(p);setBpMsg("");setBpZeige("");_bpSenden(p);};
+  const _bpScan=(code)=>{const p=_bpRef.current;if(!p)return;const c=String(code||"").trim();if(!c)return;const jetzt=Date.now();if(_bpLetzt.current.code===c&&jetzt-_bpLetzt.current.t<2500)return;_bpLetzt.current={code:c,t:jetzt};const w=_wzCodeZuWerkzeug(werkzeuge,c);if(!w){setBpMsg("Kein Gerät zu „"+c+"“ gefunden (oder mehrere passen) - bitte genauer eingeben");return;}if(p.gescannt.indexOf(w.id)>=0){setBpMsg("Schon erfasst: "+(w.inventarnr?w.inventarnr+" · ":"")+(w.name||""));return;}const n={...p,gescannt:[...p.gescannt,w.id]};_bpSetzen(n);setBpMsg("Erfasst: "+(w.inventarnr?w.inventarnr+" · ":"")+(w.name||""));_bpSpaeter(n);};
+  _bpScanRef.current=_bpScan;
+  const _bpEntfernen=(id)=>{const p=_bpRef.current;if(!p)return;const n={...p,gescannt:p.gescannt.filter(x=>x!==id)};_bpSetzen(n);_bpSpaeter(n);};
+  const _bpPause=()=>{const p=_bpRef.current;if(!p)return;if(_bpTimer.current){clearTimeout(_bpTimer.current);_bpTimer.current=null;}_bpSenden(p);stopScan();_bpRef.current=null;setBp(null);setBpMsg("");if(window.__toast)window.__toast("Prüfung unterbrochen – unter „Unterbrochene Prüfungen“ fortsetzen");};
+  const _bpFortsetzen=(p)=>{if(_bpRef.current||!p)return;_bpSetzen({...p,gescannt:Array.isArray(p.gescannt)?p.gescannt.slice():[]});setBpMsg("");setBpZeige("");};
+  const _bpAbschliessen=()=>{const p=_bpRef.current;if(!p)return;if(_bpTimer.current){clearTimeout(_bpTimer.current);_bpTimer.current=null;}const f={...p,abgeschlossen_am:new Date().toISOString(),ergebnis:_wzBpErgebnis(werkzeuge,p.ort_art,p.ort_ref,p.gescannt)};_bpSenden(f);stopScan();_bpRef.current=null;setBp(null);setBpListe(l=>{const n={...(l||{})};delete n[p.id];return n;});setBpFertig(x=>[f,...(x||[]).filter(y=>y.id!==f.id)].slice(0,10));setBpZeige(f.id);setBpMsg("");};
+  /* @WZBP-HANDLER-ENDE */
+  const _wzBpOrtName=(art,ref)=>{if(art==="lager")return "Lager";if(art==="baustelle"){const p=(projects||[]).find(x=>String(x.id)===String(ref));return "Baustelle "+(p?((p.nr?p.nr+" — ":"")+(p.name||"")):"");}return "Person "+(_wzVlName(ref)||"");};
+  const _wzBpGeraet=(id)=>{const w=werkzeuge.find(x=>x.id===id);return w?((w.inventarnr?w.inventarnr+" · ":"")+(w.name||"Gerät")):"(Gerät nicht mehr im Bestand)";};
+  const _wzBpErgebnisBox=(p)=>{const e=p.ergebnis||{gefunden:[],unerwartet:[],fehlt:[]};const teil=(key,titel,farbe,hilfe)=>React.createElement('div', { 'data-wz-bp-teil': key, style: {marginTop:10}}
+      , React.createElement('div', { style: {fontWeight:700,fontSize:14,color:farbe}}, titel+" ("+(e[key]||[]).length+")")
+      , hilfe&&React.createElement('div', { style: {fontSize:UI.fMeta,color:V.dm}}, hilfe)
+      , React.createElement('ul', { style: {margin:"4px 0 0",paddingLeft:18,fontSize:13,color:V.tx}}, (e[key]||[]).map(id=>React.createElement('li', { key: id}, _wzBpGeraet(id)))));
+    return React.createElement('div', { 'data-wz-bp-ergebnis': p.id, style: {...CC(),marginTop:12}}
+      , React.createElement('div', { style: {fontSize:15,fontWeight:700}}, "Ergebnis: "+_wzBpOrtName(p.ort_art,p.ort_ref))
+      , React.createElement('div', { style: {fontSize:UI.fMeta,color:V.dm}}, "Abgeschlossen "+_wzZeitpunktText(p.abgeschlossen_am)+" · Status und Zuweisung der Geräte wurden nicht geändert.")
+      , teil("gefunden","Gefunden",UI.markeTxt)
+      , teil("unerwartet","Unerwartet hier",V.tx,"Gescannt, laut Bestand aber woanders.")
+      , teil("fehlt","Fehlt",UI.achtungTxt,"Laut Bestand hier, aber nicht gescannt.")
+    );};
+  const _wzBestandAnsicht=()=>{const soll=bp?_wzBpSoll(werkzeuge,bp.ort_art,bp.ort_ref):_wzBpSoll(werkzeuge,bpArt,bpOrt);const sollSet=new Set(soll);
+    const offen=Object.values(bpListe||{}).filter(p=>p&&!p.abgeschlossen_am&&(!bp||p.id!==bp.id)).sort((a,b)=>String(b.gestartet_am||"").localeCompare(String(a.gestartet_am||"")));
+    const zeige=(bpFertig||[]).find(p=>p.id===bpZeige);
+    return React.createElement('div', { 'data-wz-bestand': "1"}
+      , React.createElement('div', { style: {...CC()}}
+        , React.createElement('div', { style: {fontSize:15,fontWeight:800,marginBottom:4,display:"flex",alignItems:"center",gap:6}}, _ik("checkliste",18), "Bestand prüfen")
+        , React.createElement('div', { style: {fontSize:13,color:V.dm,marginBottom:10}}, "Geräte vor Ort scannen oder die Nummer eintippen. Das Ergebnis zeigt, was gefunden wurde, was unerwartet da ist und was fehlt. Die Prüfung ändert keinen Status und keine Zuweisung.")
+        , bpStand==="fehlt"&&React.createElement('div', { style: {fontSize:UI.fMeta,color:V.dm,marginBottom:8}}, "Prüfungen werden erst nach dem Datenbank-Update auch am Server gespeichert - bis dahin nur auf diesem Gerät.")
+        , !bp?React.createElement('div', {}
+            , React.createElement('div', { role: "radiogroup", 'aria-label': "Ort der Prüfung", style: {display:"flex",gap:6,flexWrap:"wrap",marginBottom:8}}, Object.keys(WZ_BP_ORTE).map(a=>React.createElement('button', { key: a, role: "radio", 'aria-checked': bpArt===a?"true":"false", onClick: ()=>{setBpArt(a);setBpOrt("");}, style: {...(bpArt===a?bpS:bsS()),minHeight:44,padding:"8px 14px"}}, WZ_BP_ORTE[a])))
+            , bpArt==="baustelle"&&React.createElement('select', { value: bpOrt, onChange: e=>setBpOrt(e.target.value), 'aria-label': "Baustelle wählen", style: {...II(),minHeight:44,marginBottom:8,fontSize:isMob?16:13}}, React.createElement('option', { value: ""}, "— Baustelle wählen —"), (projects||[]).filter(p=>p.status==="aktiv"||werkzeuge.some(w=>String(w.projekt||"")===String(p.id))).map(p=>React.createElement('option', { key: p.id, value: p.id}, (p.nr?p.nr+" — ":"")+(p.name||""))))
+            , bpArt==="person"&&React.createElement('select', { value: bpOrt, onChange: e=>setBpOrt(e.target.value), 'aria-label': "Person wählen", style: {...II(),minHeight:44,marginBottom:8,fontSize:isMob?16:13}}, React.createElement('option', { value: ""}, "— Person wählen —"), _maWaehlbar(monteure,null).map(m=>React.createElement('option', { key: m.id, value: m.id}, m.n)))
+            , React.createElement('div', { style: {fontSize:UI.fMeta,color:V.dm,marginBottom:8}}, (bpArt!=="lager"&&!bpOrt)?"Ort wählen, dann starten.":"Laut Bestand hier erwartet: "+soll.length+" Gerät"+(soll.length===1?"":"e"))
+            , React.createElement('button', { onClick: _bpStarten, disabled: bpArt!=="lager"&&!bpOrt, style: {...bpS,minHeight:48,width:isMob?"100%":undefined,opacity:(bpArt!=="lager"&&!bpOrt)?.5:1}}, "Prüfung starten")
+          )
+          :React.createElement('div', {}
+            , React.createElement('div', { style: {fontSize:14,fontWeight:700}}, _wzBpOrtName(bp.ort_art,bp.ort_ref)+" · "+bp.gescannt.length+" erfasst, "+soll.length+" erwartet")
+            , React.createElement('div', { style: {fontSize:UI.fMeta,color:V.dm,marginBottom:8}}, "Begonnen "+_wzZeitpunktText(bp.gestartet_am))
+            , !scanning?(("BarcodeDetector" in window)?React.createElement('button', { onClick: startScan, style: {...bpS,minHeight:48,display:"inline-flex",alignItems:"center",gap:8,marginBottom:8}}, _ikVw("kamera","Kamera starten")):React.createElement('div', { style: {fontSize:13,color:V.dm,marginBottom:8}}, "Dieser Browser kann keine Codes lesen (z.B. iPhone) - bitte die Inventar-Nummer eintippen."))
+              :React.createElement('div', { style: {marginBottom:8}}
+                , React.createElement('div', { style: {position:"relative",borderRadius:10,overflow:"hidden",background:"#000",marginBottom:6}}, React.createElement('video', { ref: videoRef, style: {width:"100%",maxHeight:320,display:"block",objectFit:"cover"}, playsInline: true, autoPlay: true, muted: true}))
+                , React.createElement('button', { onClick: stopScan, style: {...bsS(),minHeight:44}}, "Kamera stoppen"))
+            , React.createElement('div', { style: {display:"flex",gap:6,marginBottom:6}}
+              , React.createElement('input', { value: bpCode, onChange: e=>setBpCode(e.target.value), onKeyDown: e=>{if(e.key==="Enter"&&bpCode.trim()){_bpScan(bpCode);setBpCode("");}}, placeholder: "Inventar-Nr. eintippen (z.B. EK-E001)", 'aria-label': "Inventar-Nummer eintippen", autoComplete: "off", enterKeyHint: "done", style: {...II(),flex:1,minWidth:0,minHeight:44,fontSize:isMob?16:14}})
+              , React.createElement('button', { onClick: ()=>{if(bpCode.trim()){_bpScan(bpCode);setBpCode("");}}, style: {...bpS,minHeight:44,whiteSpace:"nowrap"}}, "Erfassen"))
+            , bpMsg&&React.createElement('div', { role: "status", style: {fontSize:13,fontWeight:600,margin:"6px 0",color:V.tx}}, bpMsg)
+            , bp.gescannt.length>0&&React.createElement('ul', { style: {listStyle:"none",margin:"8px 0",padding:0}}, bp.gescannt.slice().reverse().map(id=>React.createElement('li', { key: id, style: {display:"flex",alignItems:"center",gap:8,padding:"6px 0",borderBottom:"1px solid "+V.bd,fontSize:13}}
+                , React.createElement('span', { style: {flex:1,minWidth:0,color:V.tx}}, _wzBpGeraet(id), sollSet.has(id)?null:React.createElement('span', { style: {color:UI.achtungTxt,fontWeight:600}}, " · unerwartet"))
+                , React.createElement('button', { onClick: ()=>_bpEntfernen(id), 'aria-label': "Aus der Prüfung entfernen: "+_wzBpGeraet(id), style: {...bsS(),minHeight:44,padding:"4px 10px",fontSize:UI.fMeta}}, "Entfernen"))))
+            , React.createElement('div', { style: {display:"flex",gap:8,flexWrap:"wrap",marginTop:10}}
+              , React.createElement('button', { onClick: _bpAbschliessen, style: {...bpS,minHeight:48}}, "Prüfung abschließen")
+              , React.createElement('button', { onClick: _bpPause, style: {...bsS(),minHeight:48}}, "Später fortsetzen"))
+          )
+      )
+      , offen.length>0&&React.createElement('div', { style: {...CC(),marginTop:12}}
+        , React.createElement('div', { style: {fontWeight:700,fontSize:14,marginBottom:6}}, "Unterbrochene Prüfungen")
+        , offen.map(p=>React.createElement('div', { key: p.id, style: {display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",padding:"6px 0",borderTop:"1px solid "+V.bd,fontSize:13}}
+          , React.createElement('span', { style: {flex:1,minWidth:160,color:V.tx}}, _wzBpOrtName(p.ort_art,p.ort_ref)+" · "+(p.gescannt||[]).length+" erfasst · begonnen "+_wzZeitpunktText(p.gestartet_am))
+          , React.createElement('button', { onClick: ()=>_bpFortsetzen(p), disabled: !!bp, style: {...bsS(),minHeight:44,opacity:bp?.5:1}}, "Fortsetzen"))))
+      , zeige&&_wzBpErgebnisBox(zeige)
+      , (bpFertig||[]).length>0&&React.createElement('div', { style: {...CC(),marginTop:12}}
+        , React.createElement('div', { style: {fontWeight:700,fontSize:14,marginBottom:6}}, "Letzte Prüfungen")
+        , (bpFertig||[]).map(p=>{const e=p.ergebnis||{};return React.createElement('div', { key: p.id, style: {display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",padding:"6px 0",borderTop:"1px solid "+V.bd,fontSize:13}}
+          , React.createElement('span', { style: {flex:1,minWidth:160,color:V.tx}}, _wzBpOrtName(p.ort_art,p.ort_ref)+" · "+_wzZeitpunktText(p.abgeschlossen_am)+" · "+(e.gefunden||[]).length+" gefunden, "+(e.unerwartet||[]).length+" unerwartet, "+(e.fehlt||[]).length+" fehlen")
+          , React.createElement('button', { onClick: ()=>setBpZeige(bpZeige===p.id?"":p.id), 'aria-expanded': bpZeige===p.id?"true":"false", style: {...bsS(),minHeight:44}}, bpZeige===p.id?"Ausblenden":"Anzeigen"));}))
+    );};
   // CSV Export
   const exportWz=()=>{
     const hdrs=["Nr","Inventar-Nr","Name","Kategorie","Seriennr","Status","Zugewiesen","Projekt","Standort","Wert €","Nächste Kalib.","Anschaffung"];
@@ -37922,6 +38047,7 @@ function WerkzeugView({werkzeuge,setWerkzeuge,monteure,ww,curUser,pushNotif,proj
     return werkzeuge.find(w=>{const inv=(w.inventarnr||"").toUpperCase();const ser=(w.seriennr||"").toUpperCase();const bc=(w.barcode||"").toUpperCase();return (bc!==""&&bc===c)||inv===c||ser===c||w.id===code||(c.length>=3&&inv.length>=3&&(inv.includes(c)||c.includes(inv)));});/* v3.9.239: Exakt-Match zuerst; Teilmatch nur bei c>=3 UND inventarnr>=3. v3.9.246: gespeicherter barcode (QR-Label) Exakt-Match (case-insensitive) zuerst */
   };
   const handleScanResult=(code)=>{
+    if(_bpAktiv.current){if(_bpScanRef.current)_bpScanRef.current(code);return;}/* v3.9.1180 Punkt 4: im Reiter Bestandspruefung zaehlt der Scanner, statt eine Schnellaktion zu oeffnen */
     const found=lookupQR(code);
     if(found){setScannedWz(found);setScanMsg("");stopScan();}
     else{setScanMsg("❌ Kein Gerät gefunden: "+code);setAssignCode((code||"").trim());}
@@ -37950,7 +38076,7 @@ function WerkzeugView({werkzeuge,setWerkzeuge,monteure,ww,curUser,pushNotif,proj
           if(!videoRef.current||videoRef.current.readyState<2){scanTimer.current=requestAnimationFrame(tick);return;}
           try{
             const codes=await detector.detect(videoRef.current);
-            if(codes.length>0){handleScanResult(codes[0].rawValue);return;}
+            if(codes.length>0){handleScanResult(codes[0].rawValue);if(!_bpAktiv.current)return;}/* v3.9.1180: Bestandspruefung scannt weiter (gleicher Code wird 2,5 s ignoriert, _bpScan) */
           }catch(e){}
           scanTimer.current=requestAnimationFrame(tick);
         };
@@ -38035,7 +38161,7 @@ function WerkzeugView({werkzeuge,setWerkzeuge,monteure,ww,curUser,pushNotif,proj
     /* Handy-Befund W4: am Telefon trugen die Reiter nur ein Emoji. Jetzt mit Kurztext (t.k) und Umbruch statt Querrollen
        (eine quer rollende Leiste verbraucht die Wischgeste, siehe v3.9.948 D5). title/aria-label bleiben der volle Name. */
     , React.createElement('div', { className: "tab-bar", style: {borderBottom:"2px solid "+V.bd,marginBottom:14,flexWrap:"wrap",overflowX:"visible"}}
-      , [{id:"scan",ik:"kamera",l:"QR Scan",k:"Scan"},{id:"liste",ik:"liste",l:"Liste",k:"Liste"},...(canDo("wz_edit",curUser)?[{id:"checkout",ik:"export",l:"Check-In/Out",k:"Ein/Aus"}]:[]),{id:"kalib",ik:"werkzeug",l:"Service",k:"Service"},...(isAdmin?[{id:"form",ik:editId?"stift":"plus",l:editId?"Bearbeiten":"Neu",k:editId?"Bearb.":"Neu"}]:[])].map(t=>React.createElement('button', { key: t.id,/* v3.9.942: title und aria-label aus t.l. Gemessen tragen diese fuenf Reiter bei 390 px NULL Text und in BEIDEN Breiten kein title und kein aria-label - die Bedeutung lag allein im Emoji. Die Beschriftung stand schon im Objekt; hier wird kein Wort erfunden und keines umbenannt. Kosten: null Pixel. */ title: t.l, 'aria-label': t.l, onClick: ()=>{if(t.id==="scan")switchToScan();else{stopScan();setSub(t.id);}}, style: {padding:isMob?"8px 10px":"10px 18px",border:"none",background:"transparent",color:sub===t.id?V.acTx:V.dm,fontSize:isMob?UI.fMeta:13,fontWeight:sub===t.id?700:500,borderBottom:"3px solid "+(sub===t.id?UI.marke:"transparent"),marginBottom:-2,cursor:"pointer",fontFamily:"inherit",whiteSpace:"nowrap",minHeight:44}}, _ikVw(t.ik, isMob?t.k:t.l)))
+      , [{id:"scan",ik:"kamera",l:"QR Scan",k:"Scan"},{id:"liste",ik:"liste",l:"Liste",k:"Liste"},...(canDo("wz_edit",curUser)?[{id:"checkout",ik:"export",l:"Check-In/Out",k:"Ein/Aus"}]:[]),{id:"kalib",ik:"werkzeug",l:"Service",k:"Service"},...(canDo("wz_edit",curUser)?[{id:"bestand",ik:"checkliste",l:"Bestandsprüfung",k:"Prüfen"}]:[]),...(isAdmin?[{id:"form",ik:editId?"stift":"plus",l:editId?"Bearbeiten":"Neu",k:editId?"Bearb.":"Neu"}]:[])].map(t=>React.createElement('button', { key: t.id,/* v3.9.942: title und aria-label aus t.l. Gemessen tragen diese fuenf Reiter bei 390 px NULL Text und in BEIDEN Breiten kein title und kein aria-label - die Bedeutung lag allein im Emoji. Die Beschriftung stand schon im Objekt; hier wird kein Wort erfunden und keines umbenannt. Kosten: null Pixel. */ title: t.l, 'aria-label': t.l, onClick: ()=>{if(t.id==="scan")switchToScan();else{stopScan();setSub(t.id);}}, style: {padding:isMob?"8px 10px":"10px 18px",border:"none",background:"transparent",color:sub===t.id?V.acTx:V.dm,fontSize:isMob?UI.fMeta:13,fontWeight:sub===t.id?700:500,borderBottom:"3px solid "+(sub===t.id?UI.marke:"transparent"),marginBottom:-2,cursor:"pointer",fontFamily:"inherit",whiteSpace:"nowrap",minHeight:44}}, _ikVw(t.ik, isMob?t.k:t.l)))
     )
 
     /* ═══ QR SCAN ═══ */
@@ -38419,6 +38545,9 @@ function WerkzeugView({werkzeuge,setWerkzeuge,monteure,ww,curUser,pushNotif,proj
         })()
       )
     ))
+
+    /* ═══ BESTANDSPRUEFUNG (v3.9.1180 Punkt 4) ═══ */
+    , sub==="bestand"&&_wzBestandAnsicht()
 
     /* ═══ FORMULAR ═══ */
     , sub==="form"&&(React.createElement('div', {}
