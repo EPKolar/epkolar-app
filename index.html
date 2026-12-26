@@ -1982,7 +1982,15 @@ const _asZeitAnz = z => {const t=String(z==null?"":z).trim();return (t==="00:00"
 const _USER_SAFE_COLS="id,name,username,email,role,active,monteur_id,permissions,perms_override,last_login,login_count,locked,deactivate_at,created_at,updated_at,auth_user_id";
 /* v3.9.1056 Auth-Haertung (sql/AUTH_HAERTUNG_1..5, Pruefbericht 19.11.). Das Leserecht auf users.password_hash faellt weg. select=* und Schreibantworten mit return=representation verlangen dann Leserecht auf JEDE Spalte und brechen mit 42501 - deshalb fuer users IMMER die Spaltenliste. PW_MIN_LEN: EINE Mindestlaenge fuer alle Kennwort-Masken (vorher 4 und 6 durcheinander, Fund 9). */
 const PW_MIN_LEN=8;
-function _sbSelFuer(table){return table==="users"?"select="+_USER_SAFE_COLS:"select=*";}
+/* v3.9.1181 A6 Personaldaten (Entscheid GF 26.12.2026): workers wird NIE mehr mit select=* gelesen. Die Datenbank bekommt spaeter Spaltenrechte (Satz SATZ-A6-workers-personaldaten.sql); ab dann bricht select=* - und jede Schreibantwort mit return=representation ohne Liste - mit 42501 und die Mitarbeiterliste waere leer. Darum liest die App schon HEUTE nur die gemeinsamen Spalten, je Rolle: Kiosk-Rollen (lager_display, stempel_terminal) nur Namen/Rolle/Eintritt/Austritt, alle anderen angemeldeten Konten zusaetzlich Telefon, E-Mail, Fuehrerscheinklassen (Anzeige/Planung). Die Personalfelder (_WORKER_PERS_COLS) kommen nur ueber workers_personaldaten(): alle Zeilen fuer _maPersDatenRolle, sonst nur die eigene. Funktioniert gegen die heutige DB (ohne Sperre) und nach dem Satz. */
+const _WORKER_SAFE_COLS="id,name,vorname,role,phone,email,fs,eintritt,austritt";
+const _WORKER_KIOSK_COLS="id,name,vorname,role,eintritt,austritt";
+const _WORKER_PERS_COLS="svnr,reisepass,stundensatz,geb_dat,fs_nr";
+function _kontoJetzt(){try{const u=JSON.parse(localStorage.getItem("epkolar_user")||"null")||{};return {role:String(u.role||""),monteurId:String(u.monteurId||u.monteur_id||"")};}catch(_){return {role:"",monteurId:""};}}
+function _istKioskRolle(r){return r==="lager_display"||r==="stempel_terminal";}
+function _workerSpaltenFuer(role){return _istKioskRolle(role)?_WORKER_KIOSK_COLS:_WORKER_SAFE_COLS;}
+function _sbSelFuer(table){return table==="users"?"select="+_USER_SAFE_COLS:table==="workers"?"select="+_workerSpaltenFuer(_kontoJetzt().role):"select=*";}
+function _sbSpaltenTab(table){return table==="users"||table==="workers";}
 /* Fund 12: Besitzer eines Warteschlangen-Eintrags = users.id des angemeldeten Benutzers (dieselbe Quelle wie der Stempel in SQ.push). */
 function _sqOwnerJetzt(){try{return (JSON.parse(localStorage.getItem("epkolar_user")||"null")||{}).id||"";}catch(_){return "";}}
 /* Fund 3: gesperrt, inaktiv oder ausgeschieden (deactivate_at erreicht) - dieselbe Regel wie login_lookup und ist_aktiver_benutzer() in der Datenbank. */
@@ -2865,15 +2873,56 @@ async function _workerRefs(id){
 }
 async function _sbPost(table,data,minimal){/* v3.9.227: minimal=true → Prefer return=minimal (kein RETURNING→SELECT) — Fix Monteur-403 bei notifications-INSERT fuer fremde Empfaenger */
   data=await _dbOhneDateien(table,null,data);/* v3.9.1042 Dateien nie in die DB: data:-Werte ueber 2 kB vorher in den Speicher (siehe _dbOhneDateien) */
-  const r=await _authRetry(()=>fetch(SB_REST+"/"+table+(table==="users"&&!minimal?"?"+_sbSelFuer(table):""),_fT({method:"POST",headers:_sbWH(minimal?"return=minimal":"return=representation"),body:JSON.stringify(data)})));/* v3.9.1056: Antwort fuer users nur mit Spaltenliste */
+  const r=await _authRetry(()=>fetch(SB_REST+"/"+table+(_sbSpaltenTab(table)&&!minimal?"?"+_sbSelFuer(table):""),_fT({method:"POST",headers:_sbWH(minimal?"return=minimal":"return=representation"),body:JSON.stringify(data)})));/* v3.9.1056: Antwort fuer users nur mit Spaltenliste */
   if(!r.ok){if(r.status===401){_onAuthFail(401);throw new Error("Auth:401");}if(r.status===403){_onAuthFail(403);const _e403=await r.text();throw new Error("HTTP403 "+_e403);}const e=await r.text();throw new Error("HTTP"+r.status+" "+e);/* v3.9.131: HTTP-Status im Fehler → Sync-Drop-Log zeigt 400/409/... für Diagnose */}
   try{return await r.json();}catch(_){return{ok:1};}
 }
 async function _sbUpsert(table,data,minimal){/* v3.9.227: minimal=true → return=minimal (kein RETURNING) — Fix notifications-403 */
   data=await _dbOhneDateien(table,null,data);/* v3.9.1042 Dateien nie in die DB: data:-Werte ueber 2 kB vorher in den Speicher (siehe _dbOhneDateien) */
-  const r=await _authRetry(()=>fetch(SB_REST+"/"+table+(table==="users"&&!minimal?"?"+_sbSelFuer(table):""),_fT({method:"POST",headers:_sbWH((minimal?"return=minimal":"return=representation")+",resolution=merge-duplicates"),body:JSON.stringify(data)})));/* v3.9.1056: s.o. */
+  const r=await _authRetry(()=>fetch(SB_REST+"/"+table+(_sbSpaltenTab(table)&&!minimal?"?"+_sbSelFuer(table):""),_fT({method:"POST",headers:_sbWH((minimal?"return=minimal":"return=representation")+",resolution=merge-duplicates"),body:JSON.stringify(data)})));/* v3.9.1056: s.o. */
   if(!r.ok){if(r.status===401){_onAuthFail(401);throw new Error("Auth:401");}if(r.status===403){_onAuthFail(403);const _e403=await r.text();throw new Error("HTTP403 "+_e403);}const e=await r.text();throw new Error("HTTP"+r.status+" "+e);/* v3.9.131: HTTP-Status im Fehler → Sync-Drop-Log zeigt 400/409/... für Diagnose */}
   try{return await r.json();}catch(_){return{ok:1};}
+}
+/* v3.9.1181 A6: Lesefunktionen sind STABLE und ohne Argumente -> GET statt POST (ein Lesen darf nie wie ein Schreiben aussehen). 403/42501 loest KEIN _onAuthFail aus: "kein Recht auf Personaldaten" ist kein Anmeldefehler. */
+async function _sbRpcLesen(fn){
+  const r=await _authRetry(()=>fetch(SB_REST+"/rpc/"+fn,_fT({method:"GET",headers:_sbH()})));
+  if(r.ok){let j=null;try{j=await r.json();}catch(_){}return {ok:true,rows:Array.isArray(j)?j:[]};}
+  let t="";try{t=await r.text();}catch(_){}
+  return {ok:false,status:r.status,fehlt:(r.status===404||t.indexOf("PGRST202")>=0),verboten:(r.status===401||r.status===403||t.indexOf("42501")>=0)};
+}
+/* v3.9.1181 A6: Personaldaten lesen. Ergebnis {rows,quelle} | {rows:[],verboten:true} | null (Netz/Server). Kiosk-Rollen fragen nie. _maPersDatenRolle (admin, buero, projektleiter, lagerleitung): alle Zeilen. Alle anderen: NUR die eigene Zeile (users.monteur_id = workers.id); ohne eigene Zuordnung keine Anfrage. Fehlt die Funktion noch (heutige DB, 404/PGRST202), liest die App mit AUSDRUECKLICHER Liste - nie select=* - und fuer Nicht-Berechtigte nur die eigene Zeile. Die Datenbank entscheidet trotzdem selbst (Rollenpruefung in der Funktion); der Filter hier ist die zweite Linie. */
+async function _workersPersonaldatenLesen(){
+  const k=_kontoJetzt();
+  if(_istKioskRolle(k.role))return {rows:[],verboten:true,quelle:"rolle"};
+  const alle=_maPersDatenRolle({role:k.role});
+  if(!alle&&!k.monteurId)return {rows:[],verboten:true,quelle:"rolle"};
+  const nurErlaubt=l=>alle?l:l.filter(x=>x&&String(x.id)===k.monteurId);
+  let a=null;try{a=await _sbRpcLesen("workers_personaldaten");}catch(_){return null;}
+  if(a.ok)return {rows:nurErlaubt(a.rows),quelle:"rpc"};
+  if(a.verboten)return {rows:[],verboten:true,quelle:"rpc"};
+  if(!a.fehlt)return null;
+  let d=null;try{d=await _sbGet("workers",(alle?"":"id=eq."+encodeURIComponent(k.monteurId)+"&")+"select=id,"+_WORKER_PERS_COLS);}catch(_){return null;}
+  if(!Array.isArray(d)||_rlsLeer(d))return null;
+  return {rows:nurErlaubt(d),quelle:"direkt"};
+}
+/* v3.9.1181 A6: mischt die erlaubten Personalfelder in die frisch geladenen workers-Zeilen (in place - das Array traegt ggf. seine Rechtefehler-Marke). Berechtigte: scheitert der Abruf an Netz/Server, kommt null zurueck und die App behaelt ihren Geraetespeicher, statt alle Felder leer zu zeigen. Alle anderen: die Namensliste geht immer vor, im Fehlerfall ohne eigene Personaldaten. */
+async function _workersMitPersonaldaten(rows){
+  if(!Array.isArray(rows)||_rlsLeer(rows))return rows;
+  const k=_kontoJetzt();const alle=_maPersDatenRolle({role:k.role});
+  if(_istKioskRolle(k.role)||(!alle&&!k.monteurId))return rows;
+  const p=await _workersPersonaldatenLesen();
+  if(!p)return alle?null:rows;
+  if(p.verboten)return rows;
+  const m=new Map(p.rows.map(x=>[x&&String(x.id),x]));const ks=_WORKER_PERS_COLS.split(",");
+  rows.forEach(r=>{const x=r&&m.get(String(r.id));if(x)ks.forEach(f=>{if(f in x)r[f]=x[f];});});
+  return rows;
+}
+/* v3.9.1181 A6: Geraetespeicher (IndexedDB "monteure") kann aus aelteren Versionen noch Personaldaten ALLER Kollegen tragen. Beim Start aus dem Speicher werden sie fuer Nicht-Berechtigte geleert (eigene Zeile bleibt, Kiosk: alle). Gleiche Leerwerte wie _mapWorker. */
+const _MA_PERS_FELDER=["svnr","reisepass","stundensatz","gebDat","fsNr","geb_dat","fs_nr","adresse","notfallkontakt","notizen"];
+function _workersPersSchnitt(liste){
+  const k=_kontoJetzt();
+  if(!_istKioskRolle(k.role)&&_maPersDatenRolle({role:k.role}))return liste;
+  return (liste||[]).map(w=>{if(!w)return w;if(!_istKioskRolle(k.role)&&k.monteurId&&String(w.id)===k.monteurId)return w;const o={...w};_MA_PERS_FELDER.forEach(f=>{if(f in o)o[f]=f==="stundensatz"?0:"";});return o;});
 }
 // v3.9.569 Kiosk-PII-Lockdown: lager_display liest workers/arbeitsscheine NUR via minimal-RPC (kein SVNR/Reisepass/Tel/Adresse im Kiosk-State) — Ersatz fuer Direkt-Reads vor dem RLS-no_select-Lockdown. RPC-Gate: auth_role()='lager_display' OR is_staff().
 async function _kioskFieldWorkers(){
@@ -2920,7 +2969,7 @@ async function _sbInsertIfAbsent(table,data){/* v3.9.442 #17: idempotenter AS-PO
 }
 async function _sbPatch(table,id,data){
   data=await _dbOhneDateien(table,id,data);/* v3.9.1042 Dateien nie in die DB: data:-Werte ueber 2 kB vorher in den Speicher (siehe _dbOhneDateien) */
-  const r=await _authRetry(()=>fetch(SB_REST+"/"+table+"?id=eq."+encodeURIComponent(id)+(table==="users"?"&"+_sbSelFuer(table):""),_fT({method:"PATCH",headers:_sbWH(),body:JSON.stringify(data)})));/* v3.9.1056: s.o. */
+  const r=await _authRetry(()=>fetch(SB_REST+"/"+table+"?id=eq."+encodeURIComponent(id)+(_sbSpaltenTab(table)?"&"+_sbSelFuer(table):""),_fT({method:"PATCH",headers:_sbWH(),body:JSON.stringify(data)})));/* v3.9.1056: s.o. */
   if(!r.ok){if(r.status===401){_onAuthFail(401);throw new Error("Auth:401");}if(r.status===403){_onAuthFail(403);const _e403=await r.text();throw new Error("HTTP403 "+_e403);}const e=await r.text();throw new Error("HTTP"+r.status+" "+e);/* v3.9.131: HTTP-Status im Fehler → Sync-Drop-Log zeigt 400/409/... für Diagnose */}
   /* v3.9.998 (R1): DER WAECHTER SASS NUR IM UEBERSETZER DER WARTESCHLANGE. 21 Schreibaufrufe rufen _sbPatch direkt und liefen baulich daran vorbei; fuenf davon treffen Tabellen, die in der Tafel STEHEN (fahrzeuge dreimal, werkzeuge, fz_termine). Der Eintrag dort war damit eine Attrappe - er sieht nach Deckung aus und konnte von diesen Wegen nie feuern, obwohl genau der stille Tank-/km-Verlust der Grund war, den Waechter zu bauen. Die Pruefung steht jetzt HIER, also an einer Stelle fuer alle Umwege und jeden kuenftigen. Kein Fehlalarm: _sbPatch sendet ueber _sbWH() die Kopfzeile Prefer: return=representation, die Antwort traegt also die geaenderten Zeilen. Leer heisst bei einem Zugriff ueber id=eq.<kennung> wirklich null Zeilen - Zeilenschutz abgewiesen oder Zeile nicht da. Gemeldet wird nur fuer die 23 durchgesehenen Tabellen der Tafel. */
   var _pr;try{_pr=await r.json();}catch(_){return{ok:1};}
@@ -2977,7 +3026,7 @@ function _sbLoeschZahl(table,n){
 }
 async function _sbDelete(table,id){
   /* v3.9.999 (R2): return=representation ist hier billig - ueber id=eq. faellt hoechstens EINE Zeile, die Antwort ist also winzig. KEIN select=id: nicht jede Tabelle hat eine Spalte id (weekplan_rows fuehrt row_id, absences einen zusammengesetzten Schluessel), und ein 400er wuerde den Loeschvorgang ABBRECHEN. */
-  const r=await _authRetry(()=>fetch(SB_REST+"/"+table+"?id=eq."+encodeURIComponent(id)+(table==="users"?"&"+_sbSelFuer(table):""),_fT({method:"DELETE",headers:_sbH({"Prefer":"return=representation"})})));/* v3.9.1056: s.o. */
+  const r=await _authRetry(()=>fetch(SB_REST+"/"+table+"?id=eq."+encodeURIComponent(id)+(_sbSpaltenTab(table)?"&"+_sbSelFuer(table):""),_fT({method:"DELETE",headers:_sbH({"Prefer":"return=representation"})})));/* v3.9.1056: s.o. */
   if(!r.ok){if(r.status===401){_onAuthFail(401);throw new Error("Auth:401");}if(r.status===403){_onAuthFail(403);const _e403=await r.text();throw new Error("HTTP403 "+_e403);}const e=await r.text();throw new Error("HTTP"+r.status+" "+e);/* v3.9.131: HTTP-Status im Fehler → Sync-Drop-Log zeigt 400/409/... für Diagnose */}
   var _dz=0;try{var _dj=await r.json();if(Array.isArray(_dj))_dz=_dj.length;}catch(_de){_dz=-1;}
   _sbLoeschZahl(table,_dz);
@@ -3408,7 +3457,7 @@ function _absProtokollFehler(item,msg){
 if(typeof window!=="undefined"){window._absProtokollFehler=_absProtokollFehler;}
 const _RLS_SILENT_DENIAL_LABELS=Object.freeze({
   users:"Benutzer-Änderung"/* v3.9.821: users-Write ist admin-gegatet → bei Nicht-Admin still 0 rows; Toast statt falscher Erfolg. */,
-  workers:"Mitarbeiter-Änderung"/* v3.9.820: workers-Write ist admin-gegatet → bei Nicht-Admin still 0 rows; Toast statt falscher Erfolg (deckt PATCH mit ab). */,
+  workers:"Mitarbeiter-Änderung"/* v3.9.820 (Kommentar korrigiert v3.9.1181 A6): workers-UPDATE erlaubt die DB heute admin, projektleiter und buero (nach SATZ-A6 zusaetzlich lagerleitung), nicht nur Admin → bei allen anderen still 0 rows; Toast statt falscher Erfolg (deckt PATCH mit ab). */,
   fahrzeuge:"Fahrzeug-Änderung",
   time_entries:"Zeiteintrag",
   forms:"Formular-Eintrag",
@@ -3955,7 +4004,7 @@ window.API = (function() {
     // Data access (read-only — all writes go through SQ.push → _translateAndExec)
     getUsers: function() { return _sbGetUsersSafe("order=name.asc"); },
     getProjects: function() { return _sbGet("projects"); },
-    getWorkers: function() { return _sbGetOrder("workers","name.asc"); },
+    getWorkers: async function() { const rows=await _sbGetOrder("workers","name.asc"); return _workersMitPersonaldaten(rows); },/* v3.9.1181 A6 Personaldaten */
     getEntries: function() { return _sbGetOrder("time_entries","date.desc"); },
     getEntriesForWorker: function(wId,from,to) { /* v3.9.6 S14-6: date-range end-before-start guard */ if(from&&to&&from>to){console.warn("[date-range] from>to swapped:",from,to);var _t=from;from=to;to=_t;} return _sbGet("time_entries","worker_id=eq."+encodeURIComponent(wId)+"&date=gte."+from+"&date=lte."+to+"&order=date.asc"); },
     getForms: function() { return _sbGet("forms"); },
@@ -10105,7 +10154,7 @@ function MonteurTafel(props){
         if(_optionalChain([pd, 'optionalAccess', _30 => _30.plans, 'optionalAccess', _31 => _31.length])||_optionalChain([pd, 'optionalAccess', _32 => _32.tickets, 'optionalAccess', _33 => _33.length])) setPlanData(pd);
         if(_optionalChain([as, 'optionalAccess', _34 => _34.length])) setArbeitsscheine(as);
         if(_optionalChain([wz, 'optionalAccess', _35 => _35.length])) setWerkzeuge(wz);
-        if(_optionalChain([mt, 'optionalAccess', _36 => _36.length])) setMonteure(mt.map(_mapWorker));/* v3.9.822: Cache NICHT mehr roh uebernehmen — sonst fehlt u.a. austritt und der Austritts-Filter greift nicht. */
+        if(_optionalChain([mt, 'optionalAccess', _36 => _36.length])) setMonteure(_workersPersSchnitt(mt.map(_mapWorker)));/* v3.9.1181 A6: Personaldaten fremder Zeilen aus dem Geraetespeicher leeren | v3.9.822: Cache NICHT mehr roh uebernehmen — sonst fehlt u.a. austritt und der Austritts-Filter greift nicht. */
         if(_optionalChain([prjC, 'optionalAccess', _37 => _37.length])) setProjects(prjC);
         if(mpC&&Object.keys(mpC).length) setMonteurProjekte(mpC);
         if(_optionalChain([fzC, 'optionalAccess', _37b => _37b.length])) setFahrzeuge(fzC);
@@ -11963,7 +12012,8 @@ function MitarbeiterView({monteure,setMonteure,monteurProjekte,setMonteurProjekt
   const _maDetRef=_react.useRef.call(void 0, null);/* v3.9.1134 A55 M10a: am Handy steht das Detail unter der ganzen Liste - nach dem Tipp dorthin rollen. Nur Darstellung, Bearbeiten unveraendert. */
   _react.useEffect.call(void 0, ()=>{if(!sel||!isMob)return;const el=_maDetRef.current;if(!el)return;return _maDetSprung(el);},[sel]);/* v3.9.1142 A55 1138: scrollIntoView landete am Geraet zu tief (Kopf + Feld Name unter der Kopfleiste) - jetzt Ziel aus der sichtbaren Oberkante gerechnet, siehe _maDetSprung */
   _react.useEffect.call(void 0, ()=>()=>{Object.values(_wmTimer.current).forEach(t=>{try{clearTimeout(t);}catch(_){}});},[]);/* v3.9.431: ausstehende Monteur-Feld-Debounce-Timer beim Unmount raeumen (analog stzSaveTimers v3.9.413) */
-  const updMonteur=(id,f,v)=>{if(!isAdmin)return;setMonteure(prev=>prev.map(m=>m.id===id?{...m,[f]:v}:m));const k=id+"_"+f;if(_wmTimer.current[k])clearTimeout(_wmTimer.current[k]);_wmTimer.current[k]=setTimeout(()=>{const apiField=f==="n"?"name":f==="r"?"role":f==="tel"?"phone":f;SQ.push({url:"/api/workers/"+id,method:"PUT",body:{[apiField]:v}});delete _wmTimer.current[k];},800);};
+  const _maPers=_maPersDatenRolle(curUser);/* v3.9.1181 A6: Personaldaten aller sehen und aendern (inkl. lagerleitung, die sonst keine Verwaltung hat). Steht bewusst HIER: weiter oben liegt das md5-Fenster von _maWaehlbar/_maIstEhemalig. */
+  const updMonteur=(id,f,v)=>{if(!isAdmin&&!(_maPers&&["svnr","reisepass","gebDat","fsNr"].indexOf(f)>=0))return;/* v3.9.1181 A6: lagerleitung darf nur die Personalfelder aendern */setMonteure(prev=>prev.map(m=>m.id===id?{...m,[f]:v}:m));const k=id+"_"+f;if(_wmTimer.current[k])clearTimeout(_wmTimer.current[k]);_wmTimer.current[k]=setTimeout(()=>{const apiField=f==="n"?"name":f==="r"?"role":f==="tel"?"phone":f;SQ.push({url:"/api/workers/"+id,method:"PUT",body:{[apiField]:v}});delete _wmTimer.current[k];},800);};
   /* v3.9.29 F-M-1+F-M-2 Defense-in-Depth: addMonteur/updMonteur ohne Admin-Gate (UI war gegated,
      aber Handler ungeschützt — Console-Bypass möglich). isAdmin-Guard ergänzt. */
   const addMonteur=async()=>{if(!isAdmin)return;if(!nf.n)return;const id=uid();const _wRole=nf.r;
@@ -12037,7 +12087,7 @@ function MitarbeiterView({monteure,setMonteure,monteurProjekte,setMonteurProjekt
     if(!await _confirmModal("Mitarbeiter wirklich löschen?\n\n"+_nmw+" — es sind keine Zeiteinträge, Abwesenheiten, Arbeitsscheine, Fahrzeuge oder Logins verknüpft.",{variant:"danger"}))return;
     var _rows=null;
     try{
-      const _r=await _authRetry(()=>fetch(SB_REST+"/workers?id=eq."+encodeURIComponent(id),_fT({method:"DELETE",headers:_sbWH("return=representation")})));
+      const _r=await _authRetry(()=>fetch(SB_REST+"/workers?id=eq."+encodeURIComponent(id)+"&"+_sbSelFuer("workers"),_fT({method:"DELETE",headers:_sbWH("return=representation")}))/* v3.9.1181 A6: Antwort nur gemeinsame Spalten */);
       if(!_r.ok){const _t=await _r.text();throw new Error("HTTP"+_r.status+" "+_t);}
       try{_rows=await _r.json();}catch(_je){_rows=[];}
     }catch(_de){
@@ -12090,7 +12140,7 @@ function MitarbeiterView({monteure,setMonteure,monteurProjekte,setMonteurProjekt
   const _pRow=(l,v)=>React.createElement('div',{},React.createElement('span',{style:{color:V.dm}},l+": "),React.createElement('span',{style:{fontWeight:600}},v||"—"));
   const meW=monteure.find(m=>m.id===(curUser.monteurId||""));
   const changeOwnPw=async()=>{if(pwBusy)return;if(!newPw||newPw.length<PW_MIN_LEN){setPwMsg("⚠️ Neues Passwort min. "+PW_MIN_LEN+" Zeichen");return;}if(newPw!==newPw2){setPwMsg("⚠️ Passwörter stimmen nicht überein");return;}setPwBusy(true);setPwMsg("");try{const r=await API.changePassword(oldPw,newPw);if(r&&r.gotrue!==true){setPwMsg("⚠️ Lokal geändert — Server-Sync unsicher, ggf. neu einloggen.");}else{setPwMsg("✅ Passwort geändert");if(window.__toast)window.__toast("🔑 Passwort geändert");}setOldPw("");setNewPw("");setNewPw2("");}catch(e){setPwMsg("❌ "+(e&&e.message||e));}setPwBusy(false);};
-  if(!isAdmin || (profilMode && _canSeeProfil)){
+  if(!(isAdmin||_maPers) || (profilMode && _canSeeProfil)){/* v3.9.1181 A6: lagerleitung erreicht die Liste (nur Personalfelder bearbeitbar) */
     /* v3.9.x Aggregator-Cards: Urlaub, Arbeitszeit, Arbeitsscheine — Self-Service-Übersicht.
        v3.9.336: jetzt auch fuer Buero/PL/Lagerleitung erreichbar via profilMode-Toggle. */
     const _myMid=(curUser&&curUser.monteurId)||"";
@@ -12147,8 +12197,8 @@ function MitarbeiterView({monteure,setMonteure,monteurProjekte,setMonteurProjekt
       ,_navBtn("arbeitsscheine","→ Arbeitsscheine","#06b6d4")
     );
     return (React.createElement('div',{}
-      ,React.createElement('div',{className:"header-row",style:{marginBottom:16,display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:12,flexWrap:"wrap"}},React.createElement('div',{},React.createElement('h2',{style:{fontSize:isMob?18:22,fontWeight:800,margin:0}},_ikT("person","Mein Profil")),React.createElement('p',{style:{color:V.dm,fontSize:13,margin:0}},"Stammdaten, Urlaub, Stunden, Arbeitsscheine, Fahrbewilligungen & Persönliche Dokumente.")),isAdmin&&React.createElement('button',{onClick:()=>setProfilMode(false),style:{...bsS(),padding:"8px 14px",fontSize:13}},"← Zurück zur Verwaltung"))
-      ,React.createElement('div',{style:{...CC(),marginBottom:14}},React.createElement('div',{style:{fontSize:15,fontWeight:700,marginBottom:10}},""+((curUser.name)||(curUser.username)||"")),React.createElement('div',{style:{display:"grid",gridTemplateColumns:isMob?"1fr":"1fr 1fr",gap:"8px 18px",fontSize:13}},_pRow("Rolle",_rolleAnzeige(curUser.role))/* v3.9.1134 A55 L16: Anzeigename statt Schluessel */,_pRow("Benutzername",curUser.username),meW?_pRow("Führerschein",meW.fs):null,meW?_pRow("FS-Nr.",meW.fsNr):null,meW?_pRow("Telefon",meW.tel):null,_pRow("E-Mail",(meW&&meW.email)||curUser.email),meW?_pRow("Eintritt",fdt(meW.eintritt)):null))
+      ,React.createElement('div',{className:"header-row",style:{marginBottom:16,display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:12,flexWrap:"wrap"}},React.createElement('div',{},React.createElement('h2',{style:{fontSize:isMob?18:22,fontWeight:800,margin:0}},_ikT("person","Mein Profil")),React.createElement('p',{style:{color:V.dm,fontSize:13,margin:0}},"Stammdaten, Urlaub, Stunden, Arbeitsscheine, Fahrbewilligungen & Persönliche Dokumente.")),(isAdmin||_maPers)&&React.createElement('button',{onClick:()=>setProfilMode(false),style:{...bsS(),padding:"8px 14px",fontSize:13}},"← Zurück zur Verwaltung"))
+      ,React.createElement('div',{style:{...CC(),marginBottom:14}},React.createElement('div',{style:{fontSize:15,fontWeight:700,marginBottom:10}},""+((curUser.name)||(curUser.username)||"")),React.createElement('div',{style:{display:"grid",gridTemplateColumns:isMob?"1fr":"1fr 1fr",gap:"8px 18px",fontSize:13}},_pRow("Rolle",_rolleAnzeige(curUser.role))/* v3.9.1134 A55 L16: Anzeigename statt Schluessel */,_pRow("Benutzername",curUser.username),meW?_pRow("Führerschein",meW.fs):null,meW?_pRow("FS-Nr.",meW.fsNr):null,(meW&&meW.gebDat)?_pRow("Geburtsdatum",fdt(meW.gebDat)):null,(meW&&meW.svnr)?_pRow("SV-Nr.",meW.svnr):null/* v3.9.1181 A6: eigene Personaldaten nur ansehen */,meW?_pRow("Telefon",meW.tel):null,_pRow("E-Mail",(meW&&meW.email)||curUser.email),meW?_pRow("Eintritt",fdt(meW.eintritt)):null))
       ,_cardUrlaub
       ,_cardZeit
       ,_cardAS
@@ -12251,10 +12301,10 @@ function MitarbeiterView({monteure,setMonteure,monteurProjekte,setMonteurProjekt
               , React.createElement('span', { style: {color:V.dm}}, "Telefon"), isAdmin?React.createElement('input', { value: selM.tel||"", onChange: e=>updMonteur(selM.id,"tel",e.target.value), style: {...II(),padding:"6px 8px",fontSize:13}, placeholder: "0664..."} ):React.createElement('span', {}, window._maskPhone?window._maskPhone(selM.tel,isAdmin):(selM.tel||"—"))
               , React.createElement('span', { style: {color:V.dm}}, "E-Mail"), isAdmin?React.createElement('input', { value: selM.email||"", onChange: e=>updMonteur(selM.id,"email",e.target.value), style: {...II(),padding:"6px 8px",fontSize:13}, placeholder: "name@ep-kolar.at"} ):React.createElement('span', {}, selM.email||"—")
               , React.createElement('span', { style: {color:V.dm,alignSelf:"start",paddingTop:4}}, "Führerschein"), isAdmin?React.createElement('div', { style: {display:"flex",flexWrap:"wrap",gap:3}}, FS_KLASSEN.map(k=>{const has=(selM.fs||"").split(",").map(x=>x.trim()).includes(k);return React.createElement('label', { key: k, style: {display:"inline-flex",alignItems:"center",gap:2,padding:"2px 6px",borderRadius:5,background:has?"rgba(0,150,64,.14)":"transparent",border:"1px solid "+(has?UI.marke:V.bd),color:V.tx,cursor:"pointer",fontSize:UI.fMeta,fontWeight:has?700:400,transition:"all .15s"}}, React.createElement('input', { type: "checkbox", checked: has, onChange: ()=>{const cur=(selM.fs||"").split(",").map(x=>x.trim()).filter(Boolean);const nxt=cur.includes(k)?cur.filter(x=>x!==k):[...cur,k];updMonteur(selM.id,"fs",nxt.join(","));}, style: {accentColor:UI.marke,width:24,height:24}} ), k);})):React.createElement('span', {}, selM.fs?(React.createElement('span', { style: {display:"inline-flex",gap:3,flexWrap:"wrap"}}, (selM.fs||"").split(",").map(k=>React.createElement('span', { key: k.trim(), style: {padding:"2px 6px",borderRadius:4,background:"rgba(0,150,64,.14)",color:V.acTx,fontSize:UI.fMeta,fontWeight:700}}, k.trim())/* v1016 Kontrast+CI: vorher blau auf blau (Dunkel 3,9:1) */))):"—")
-              , React.createElement('span', { style: {color:V.dm}}, "FS-Nr."), isAdmin?React.createElement('input', { value: selM.fsNr||"", onChange: e=>updMonteur(selM.id,"fsNr",e.target.value), style: {...II(),padding:"6px 8px",fontSize:13}, placeholder: "z.B. 4491"} ):React.createElement('span', {}, selM.fsNr||"—")
+              , React.createElement('span', { style: {color:V.dm}}, "FS-Nr."), _maPersDatenRolle(curUser)?React.createElement('input', { value: selM.fsNr||"", onChange: e=>updMonteur(selM.id,"fsNr",e.target.value), style: {...II(),padding:"6px 8px",fontSize:13}, placeholder: "z.B. 4491"} ):React.createElement('span', {}, selM.fsNr||"—")
               , React.createElement('span', { style: {color:V.dm}}, "SV-Nr."), _maPersDatenRolle(curUser)?React.createElement('input', { value: selM.svnr||"", onChange: e=>updMonteur(selM.id,"svnr",e.target.value), style: {...II(),padding:"6px 8px",fontSize:13}, placeholder: "1234 010185"} ):React.createElement('span', {style:{fontFamily:mono}}, window._maskSVNR?window._maskSVNR(selM.svnr,_maPersDatenRolle(curUser)):(_maPersDatenRolle(curUser)?(selM.svnr||"—"):"—"))
               , React.createElement('span', { style: {color:V.dm}}, "Reisepass-Nr."), _maPersDatenRolle(curUser)?React.createElement('input', { value: selM.reisepass||"", onChange: e=>updMonteur(selM.id,"reisepass",e.target.value), style: {...II(),padding:"6px 8px",fontSize:13}, placeholder: "P 1234567"} ):React.createElement('span', {}, _maPersDatenRolle(curUser)?(selM.reisepass||"—"):(selM.reisepass?"•••••••":"—"))
-              , React.createElement('span', { style: {color:V.dm}}, "Geburtsdatum"), isAdmin?React.createElement('input', { type: "date", value: selM.gebDat||"", onChange: e=>updMonteur(selM.id,"gebDat",e.target.value), style: {...II(),padding:"6px 8px",fontSize:13}} ):React.createElement('span', {}, selM.gebDat?fdt(selM.gebDat):"—")
+              , React.createElement('span', { style: {color:V.dm}}, "Geburtsdatum"), _maPersDatenRolle(curUser)?React.createElement('input', { type: "date", value: selM.gebDat||"", onChange: e=>updMonteur(selM.id,"gebDat",e.target.value), style: {...II(),padding:"6px 8px",fontSize:13}} ):React.createElement('span', {}, selM.gebDat?fdt(selM.gebDat):"—")
               , React.createElement('span', { style: {color:V.dm}}, "Eintritt"), isAdmin?React.createElement('input', { type: "date", value: selM.eintritt||"", onChange: e=>updMonteur(selM.id,"eintritt",e.target.value), style: {...II(),padding:"6px 8px",fontSize:13}} ):React.createElement('span', {}, selM.eintritt?fdt(selM.eintritt):"—")
               , React.createElement('span', { style: {color:V.dm}}, "Austritt"), isAdmin?React.createElement('div', { style: {display:"flex",alignItems:"center",gap:6}}, React.createElement('input', { type: "date", value: selM.austritt||"", onChange: e=>updMonteur(selM.id,"austritt",e.target.value), style: {...II(),padding:"6px 8px",fontSize:13}} ), _maBadge(selM))/* v3.9.823: Admin sah bisher NUR das Datumsfeld, keinerlei Kennzeichnung -> Badge daneben */:React.createElement('span', { style: {color:selM.austritt?COLORS.ERROR:V.dm}}, selM.austritt?fdt(selM.austritt):"aktiv")
             )
@@ -18051,9 +18101,9 @@ function _projSichtbarFuer(u,projects,mp){
   if(r==="monteur"||r==="helfer"||r==="techniker"||r==="obermonteur"){const ids=u.monteurId?((mp||{})[u.monteurId]||[]):[];return (projects||[]).filter(p=>ids.includes(p.id));}
   return projects;
 }
-/* v3.9.1104 (GF 24.11.): SV-Nr. und Reisepass sehen und aendern nur Admin und Buero - der Projektleiter nicht mehr. Nur diese zwei Felder im Mitarbeiter-Detail, alles andere bleibt bei _maStaffRolle. Steht bewusst hier und nicht neben _maStaffRolle: dort liegt es im md5-Fenster von _maWaehlbar. */
+/* v3.9.1181 A6 (Entscheid GF 26.12.2026, loest v3.9.1104 ab): Personaldaten ALLER Mitarbeiter (SV-Nr., Reisepass, Geburtsdatum, FS-Nr., Stundensatz, Adresse, Notfallkontakt, Notizen) sehen UND aendern admin, buero, projektleiter und lagerleitung (Systemrolle users.role - dieselbe, die auth_role() in der Datenbank prueft). Alle anderen sehen nur die eigenen (nur Ansicht), Kiosk-Rollen keine. Steht bewusst hier und nicht neben _maStaffRolle: dort liegt es im md5-Fenster von _maWaehlbar. */
 function _maPersDatenRolle(u){
-  return !!(u&&(u.role==="admin"||u.role==="buero"));
+  return !!(u&&(u.role==="admin"||u.role==="buero"||u.role==="projektleiter"||u.role==="lagerleitung"));
 }
 function ProjList({onOpen,entries,ww,projects,setProjects,curUser,monteurProjekte,forms}){
   const isAdmin=curUser.role==="admin"||curUser.role==="projektleiter";

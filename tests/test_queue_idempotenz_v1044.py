@@ -62,6 +62,7 @@ function _fT(init){return init;}
 async function _authRetry(fn){return await fn();}
 function _onAuthFail(){}
 async function _dbOhneDateien(t,id,d){return d;}
+function _sbSpaltenTab(t){return t==="users"||t==="workers";} /* v3.9.1181 A6 Personaldaten: neue Abhaengigkeit der Schreibhelfer; die Tabellen hier sind keine Spaltenlisten-Tabellen */
 function _mapBody(b){return b;}
 function _antwort(status,body){return {ok:status>=200&&status<300,status:status,text:async()=>body||"",json:async()=>{if(!body)throw new Error("leer");return JSON.parse(body);}};}
 async function fetch(url,init){

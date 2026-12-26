@@ -204,7 +204,7 @@ console.log(JSON.stringify(out));
     out = json.loads(run_node_snippet(node_exe, js))
     assert out["admin"] == [True, True]
     assert out["buero"] == [True, True]
-    assert out["projektleiter"] == [False, True]
+    assert out["projektleiter"] == [True, True]  # v3.9.1181 A6 (GF 26.12.2026): PL sieht/aendert Personaldaten wieder; vorher [False, True] (1104)
     for r in FELD:
         assert out[r] == [False, False]
 

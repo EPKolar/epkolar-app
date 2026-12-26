@@ -21,8 +21,9 @@ import pytest
 NODE = shutil.which("node")
 needs_node = pytest.mark.skipif(not NODE, reason="node fehlt")
 
-ROLLEN = ["admin", "buero", "projektleiter", "techniker", "obermonteur", "monteur", "helfer", "lager_display"]
-STAFF_PERS = {"admin", "buero"}
+# v3.9.1181 A6 (GF 26.12.2026): Personaldaten aller sehen/aendern admin, buero, projektleiter, lagerleitung; vorher nur admin, buero (1104)
+ROLLEN = ["admin", "buero", "projektleiter", "lagerleitung", "techniker", "obermonteur", "monteur", "helfer", "lager_display"]
+STAFF_PERS = {"admin", "buero", "projektleiter", "lagerleitung"}
 
 
 def _block(src, kopf, ende):

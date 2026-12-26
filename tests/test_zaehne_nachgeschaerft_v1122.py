@@ -65,6 +65,7 @@ var SB_REST="https://x/rest/v1";var _antwort=null;
 async function _dbOhneDateien(t,i,d){return d;}
 async function _authRetry(f){return f();}
 function _fT(o){return o;} function _sbWH(){return {};} function _sbSelFuer(){return "select=*";}
+function _sbSpaltenTab(){return false;} /* v3.9.1181 A6 Personaldaten: neue Abhaengigkeit von _sbPatch (users/workers mit Spaltenliste); fuer die Tabellen hier ohne Belang */
 function _onAuthFail(){}
 function fetch(url,o){return Promise.resolve(_antwort);}
 %s

@@ -54,7 +54,9 @@ def test_leerer_austritt_bleibt_leer(node_exe, index_html):
 
 # ── 2) BEIDE Ladewege nutzen den Mapper (Regressionsschutz gegen den Ur-Bug) ──
 def test_beide_ladewege_mappen(index_html):
-    assert "setMonteure(mt.map(_mapWorker))" in index_html, "Cache-Pfad mappt nicht (Ur-Bug)"
+    # v3.9.1181 A6 Personaldaten: der Cache-Pfad mappt weiter ueber _mapWorker, das Ergebnis geht zusaetzlich
+    # durch _workersPersSchnitt (fremde Personaldaten aus dem Geraetespeicher leeren). Intent unveraendert.
+    assert "setMonteure(_workersPersSchnitt(mt.map(_mapWorker)))" in index_html, "Cache-Pfad mappt nicht (Ur-Bug)"
     # v3.9.848: Server-Pfad ist jetzt ein Reload-Merge (setMonteure(prev=>...)) — mappt aber
     # weiterhin ueber _mapWorker (nur nicht mehr als wk.map(_mapWorker)). Intent unveraendert.
     assert "?_prevById.get(x.id):_mapWorker(x)" in index_html, "Server-Pfad (v848-Merge) nutzt nicht _mapWorker"
