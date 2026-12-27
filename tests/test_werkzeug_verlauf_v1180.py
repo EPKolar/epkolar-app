@@ -56,10 +56,14 @@ async function _wzAusleiheBedingt(id,patch,wer){var r=DB.werkzeuge[id];if(r.stat
 function _wzAusleiheText(){return "Konflikt";}
 function warte(){return new Promise(function(r){setTimeout(function(){rendern();r();},5);});}
 var GESENDET=[];
+// PostgREST-PATCH mit Filter (fuer _wzUebernahmeBedingt): nur Zeilen, auf die ALLE eq-Filter passen; Spalte fehlt = 400/42703
+_wzPatchWo=async function(filter,data){CALLS.push(["patch","werkzeuge",filter]);if(NETZ)throw new Error(NETZ);var f={};String(filter).split("&").forEach(function(p){var m=/^([a-z_]+)=eq\.(.*)$/.exec(p);if(m)f[m[1]]=decodeURIComponent(m[2]);});
+  var r=DB.werkzeuge[f.id];if(r&&!("uebernahme_offen" in r))throw new Error('HTTP400 {"code":"42703","message":"column werkzeuge.uebernahme_offen does not exist"}');
+  if(!r||Object.keys(f).some(function(k){return String(r[k])!==f[k];}))return [];Object.assign(r,data);return [JSON.parse(JSON.stringify(r))];};
 async function drain(){rendern();var items=SQ.l;SQ.l=[];for(var i=0;i<items.length;i++){var it=items[i];GESENDET.push(it);
   if(it.url==="/api/wz-verlauf"&&it.method==="POST"){await _wzVerlaufSenden(it.body);continue;}
   var m=/^\/api\/werkzeuge\/(.+)$/.exec(it.url);
-  if(m&&it.method==="PUT"){var b=Object.assign({},it.body);if(b._nurWennVerfuegbar){var wer=b._nurWennVerfuegbar;delete b._nurWennVerfuegbar;await _wzAusleiheBedingt(m[1],b,wer);}else Object.assign(DB.werkzeuge[m[1]],b);continue;}
+  if(m&&it.method==="PUT"){var b=Object.assign({},it.body);if(b._nurWennZugewiesen){it.r=await _wzUebernahmeBedingt(m[1],it.body);continue;}if(b._nurWennVerfuegbar){var wer=b._nurWennVerfuegbar;delete b._nurWennVerfuegbar;await _wzAusleiheBedingt(m[1],b,wer);}else Object.assign(DB.werkzeuge[m[1]],b);continue;}
   throw new Error("unerwartet "+it.method+" "+it.url);}}
 async function nochmal(){var alle=GESENDET.slice();for(var i=0;i<alle.length;i++){var it=alle[i];if(it.url==="/api/wz-verlauf")await _wzVerlaufSenden(it.body);}}
 function neu(id,extra){rendern();var w=Object.assign({id:id,name:"Geraet "+id,status:"verfuegbar",zugewiesen:"",projekt:"",standort:"Lager"},extra||{});DB.werkzeuge[id]=JSON.parse(JSON.stringify(w));werkzeuge=werkzeuge.concat([w]);_wzRef.current=werkzeuge;}

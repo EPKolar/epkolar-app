@@ -3659,6 +3659,7 @@ async function _translateAndExec(url,method,body){
 
   /* v3.9.1180 Verlauf je Geraet: nur anhaengen (POST, id vom Geraet -> ON CONFLICT DO NOTHING). Fehlt die Tabelle (Satz W1 noch nicht eingespielt): verwerfen statt wiederholen (_wzVerlaufSenden). */
   if(resource==="wz-verlauf"&&method==="POST")return _wzVerlaufSenden(body);
+  if(resource==="werkzeuge"&&idOrSub&&method==="PUT"&&body&&body._nurWennZugewiesen)return _wzUebernahmeBedingt(idOrSub,body);/* v3.9.1180 Punkt 3: Uebernahme nur, solange das Geraet noch offen bei dieser Person steht */
   if(resource==="wz-bestandspruefung"&&idOrSub&&method==="PUT")return _wzBpSenden(idOrSub,body);/* v3.9.1180 Punkt 4 Bestandspruefung (upsert, siehe _wzBpSenden) */
 
   // WZ-Service + FZ-Termine: POST with sub-ID
@@ -5907,12 +5908,46 @@ function _wzVerlaufFuer(rows,wzId){return _wzVerlaufSortiert((rows||[]).filter(f
 function _wzZeitpunktText(z){var d=new Date(z);if(isNaN(d.getTime()))return "";var p=function(n){return String(n).padStart(2,"0");};return p(d.getDate())+"."+p(d.getMonth()+1)+"."+d.getFullYear()+" "+p(d.getHours())+":"+p(d.getMinutes());}
 /* Warteschlange -> DB. Marke _nurWennBei (Offline-Selbstausleihe): nur schreiben, wenn das Werkzeug beim Abgleich wirklich auf diese Person ausgegeben ist -
    hat jemand anderes schneller ausgeliehen (Konflikt v3.9.1062), entsteht kein falscher Eintrag. Wiederholung nach verlorener Antwort: gleiche id -> ON CONFLICT DO NOTHING. */
+/* Lesefehler im Abgleich (Sicherheitspruefung 27.12.): eine leere Liste mit __rlsFehler oder gar keine Liste ist KEIN Befund "nicht bei ihm".
+   Wirft nach den Regeln der Warteschlange (doSync): Auth:401 = Lauf stoppt und wartet auf neue Anmeldung; HTTP<status> bzw. ohne Status = Wiederholzaehler. */
+function _wzLeseFehler(l,wo){var st=+((l&&l.__rlsFehler)||0);if(st===401)throw new Error("Auth:401");if(st>0)throw new Error("HTTP"+st+" "+wo+": Werkzeug nicht lesbar");throw new Error(wo+": Werkzeug nicht lesbar (keine Zeilenliste)");}
+/* v3.9.1180 Punkt 3, bedingt (Sicherheitspruefung 27.12., TOCTOU): Bestaetigen/Ablehnen kann offline Stunden in der Warteschlange liegen. Inzwischen kann das Buero
+   das Geraet jemand anderem gegeben haben - dann darf die alte Antwort weder uebernahme_offen umschalten noch eine Verlaufszeile schreiben.
+   Der Eintrag traegt _nurWennZugewiesen=<Monteur-Id> und die Verlaufszeile _vl; daraus wird ein PATCH mit Filter id + zugewiesen + uebernahme_offen=true.
+   Null Zeilen: nachlesen. Noch bei ihm und schon zu = eigene, wiederholte Sendung (verlorene Antwort) -> Verlauf idempotent nachtragen. Sonst verwerfen,
+   Serverstand uebernehmen (epk-wz-konflikt), keine Verlaufszeile. Ohne Spalte uebernahme_offen entsteht so ein Eintrag gar nicht (die Karte braucht die Spalte). */
+async function _wzPatchWo(filter,data){
+  var r=await _authRetry(function(){return fetch(SB_REST+"/werkzeuge?"+filter,_fT({method:"PATCH",headers:_sbWH(),body:JSON.stringify(data)}));});
+  if(!r.ok){if(r.status===401){_onAuthFail(401);throw new Error("Auth:401");}if(r.status===403){_onAuthFail(403);var _e403=await r.text();throw new Error("HTTP403 "+_e403);}var t=await r.text();throw new Error("HTTP"+r.status+" "+t);}
+  var rows=null;try{rows=await r.json();}catch(_){rows=null;}return rows;
+}
+async function _wzUebernahmeBedingt(id,body){
+  var b=Object.assign({},body||{});var wer=String(b._nurWennZugewiesen||"");var vl=b._vl||null;
+  if(!id||!wer)return {ok:1,skipped:"wz_uebernahme_ungueltig"};
+  var rows;
+  try{rows=await _wzPatchWo("id=eq."+encodeURIComponent(id)+"&zugewiesen=eq."+encodeURIComponent(wer)+"&uebernahme_offen=eq.true",{uebernahme_offen:false,updated_at:new Date().toISOString()});}
+  catch(e){if(/PGRST204|42703/.test(String((e&&e.message)||e)))return {ok:1,skipped:"wz_uebernahme_spalte_fehlt"};throw e;}
+  if(Array.isArray(rows)&&rows.length===0){
+    var ist=await _sbGet("werkzeuge","id=eq."+encodeURIComponent(id)+"&select=id,status,zugewiesen,projekt,standort,uebernahme_offen");
+    if(!Array.isArray(ist)||_rlsLeer(ist))_wzLeseFehler(ist,"wz_uebernahme");
+    var z=ist[0]||null;
+    if(!(z&&String(z.zugewiesen||"")===wer&&z.uebernahme_offen===false)){
+      try{if(z&&typeof window!=="undefined"&&window.dispatchEvent)window.dispatchEvent(new CustomEvent("epk-wz-konflikt",{detail:{id:id,zeile:z}}));}catch(_ev){}
+      if(typeof window!=="undefined"&&window.__toast)window.__toast("Übernahme nicht gespeichert: das Gerät ist inzwischen anders zugewiesen. Bitte im Büro klären.","error",9000);
+      return {ok:1,skipped:"wz_uebernahme_ueberholt"};
+    }
+  }
+  if(vl)await _wzVerlaufSenden(vl);
+  return {ok:1};
+}
+var WZ_UE_ROLLEN=["admin","projektleiter","buero"];/* wer abgelehnte Uebernahmen gemeldet bekommt (wie WZ_KALIB_CFG.rollen) */
+function _wzUeAbgelehnt(liste,rows){return (liste||[]).filter(function(w){return _wzUebernahmeStand(w,rows)==="abgelehnt";}).map(function(w){var r=_wzVerlaufFuer(rows,w.id);return {w:w,row:r[r.length-1]};});}
 async function _wzVerlaufSenden(body){
   if(_WZ_DB.verlauf===false)return {ok:1,skipped:"wz_verlauf_fehlt"};
   var b=Object.assign({},body||{});var bei=b._nurWennBei;delete b._nurWennBei;
   var z=_wzVerlaufZeile(b);
   if(!z.id||!z.werkzeug_id||!z.art)return {ok:1,skipped:"wz_verlauf_ungueltig"};
-  if(bei){var ist=await _sbGet("werkzeuge","id=eq."+encodeURIComponent(z.werkzeug_id)+"&select=id,status,zugewiesen");var r=(Array.isArray(ist)&&ist[0])?ist[0]:null;if(!r||r.status!=="ausgegeben"||String(r.zugewiesen||"")!==String(bei))return {ok:1,skipped:"wz_verlauf_nicht_bei"};}
+  if(bei){var ist=await _sbGet("werkzeuge","id=eq."+encodeURIComponent(z.werkzeug_id)+"&select=id,status,zugewiesen");if(!Array.isArray(ist)||_rlsLeer(ist))_wzLeseFehler(ist,"wz_verlauf");var r=ist[0]||null;if(!r||r.status!=="ausgegeben"||String(r.zugewiesen||"")!==String(bei))return {ok:1,skipped:"wz_verlauf_nicht_bei"};}/* Sicherheitspruefung 27.12.: verworfen wird nur, wenn die Zeile GELESEN wurde und jemand anderen zeigt; ein Lesefehler wirft (Warteschlange behaelt den Eintrag) */
   try{await _sbInsertIfAbsent("wz_verlauf",z);_WZ_DB.verlauf=true;}
   catch(e){if(_wzTabFehlt(e)){_WZ_DB.verlauf=false;return {ok:1,skipped:"wz_verlauf_fehlt"};}throw e;}
   return {ok:1};
@@ -9879,7 +9914,7 @@ function MonteurTafel(props){
      im Initial-Load. Leerer Default ist sicher. */
   const [monteurProjekte,setMonteurProjekte]=_react.useState.call(void 0, {});
   const [werkzeuge,setWerkzeuge]=_react.useState.call(void 0, []);
-  _react.useEffect.call(void 0, ()=>{const f=e=>{const d=e&&e.detail;const z=d&&d.zeile;if(!d||!d.id||!z)return;const srv={status:z.status,zugewiesen:z.zugewiesen||"",projekt:z.projekt||"",standort:z.standort||""};setWerkzeuge(p=>(p||[]).map(w=>w.id===d.id?{...w,...srv}:w));};window.addEventListener("epk-wz-konflikt",f);return ()=>window.removeEventListener("epk-wz-konflikt",f);},[]);/* v3.9.1062: Offline-Selbstausleihe kollidiert -> Serverstand des Werkzeugs uebernehmen (siehe _translateAndExec) */
+  _react.useEffect.call(void 0, ()=>{const f=e=>{const d=e&&e.detail;const z=d&&d.zeile;if(!d||!d.id||!z)return;const srv={status:z.status,zugewiesen:z.zugewiesen||"",projekt:z.projekt||"",standort:z.standort||"",...(typeof z.uebernahme_offen==="boolean"?{uebernahme_offen:z.uebernahme_offen}:{})};setWerkzeuge(p=>(p||[]).map(w=>w.id===d.id?{...w,...srv}:w));};window.addEventListener("epk-wz-konflikt",f);return ()=>window.removeEventListener("epk-wz-konflikt",f);},[]);/* v3.9.1062: Offline-Selbstausleihe kollidiert -> Serverstand des Werkzeugs uebernehmen (siehe _translateAndExec) */
   const [bauprovisorien,setBauprovisorien]=_react.useState.call(void 0, []);/* v3.9.582 Bauprovisorien */
   const [bauproMieten,setBauproMieten]=_react.useState.call(void 0, []);
   const [fahrzeuge,setFahrzeuge]=_react.useState.call(void 0, []);
@@ -37910,7 +37945,7 @@ function WerkzeugView({werkzeuge,setWerkzeuge,monteure,ww,curUser,pushNotif,proj
   const _wzDetailId=sub==="scan"?(scannedWz?scannedWz.id:""):sub==="form"?(editId||""):sub==="kalib"?(wzServiceSel||""):"";/* Schreibweise ohne sub==="x"&& - test_werkzeuge_vorbereitet_v940 zaehlt genau einen Renderzweig je Reiter */
   _react.useEffect.call(void 0, ()=>{if(!_wzDetailId||!_wzVlErlaubt(curUser))return;let a=true;_wzVerlaufLaden("werkzeug_id=eq."+encodeURIComponent(_wzDetailId)).then(r=>{if(!a)return;setWzVlStand(r.status);if(r.rows.length)setWzVl(p=>_wzVerlaufSortiert([...r.rows,...p]));});return ()=>{a=false;};},[_wzDetailId]);
   /* Eine Buchung: lokal sofort sichtbar, dann ueber die Warteschlange (offline-fest). ziel.person/projekt/standort = Stand NACH der Buchung (Rueckgabe: die Person, die es hatte). ziel.nurWennBei = Marke fuer den Uebersetzer (Offline-Selbstausleihe). */
-  const _wzVlBuchen=(w,art,quelle,ziel)=>{if(!w||!w.id||!_wzVlErlaubt(curUser)||_WZ_DB.verlauf===false)return null;const zz=ziel||{};const z=_wzVerlaufZeile({id:_wzNeueId("wzv"),werkzeug_id:w.id,art:art,person:zz.person!=null?zz.person:(w.zugewiesen||""),projekt:zz.projekt!=null?zz.projekt:(w.projekt||""),standort:zz.standort!=null?zz.standort:(w.standort||""),zeitpunkt:new Date().toISOString(),gebucht_von:(curUser&&(curUser.monteurId||curUser.id))||"",quelle:quelle});setWzVl(p=>_wzVerlaufSortiert([...p,{...z,_lokal:1}]));SQ.push({url:"/api/wz-verlauf",method:"POST",body:zz.nurWennBei?{...z,_nurWennBei:zz.nurWennBei}:z});return z;};
+  const _wzVlBuchen=(w,art,quelle,ziel)=>{if(!w||!w.id||!_wzVlErlaubt(curUser)||_WZ_DB.verlauf===false)return null;const zz=ziel||{};const z=_wzVerlaufZeile({id:_wzNeueId("wzv"),werkzeug_id:w.id,art:art,person:zz.person!=null?zz.person:(w.zugewiesen||""),projekt:zz.projekt!=null?zz.projekt:(w.projekt||""),standort:zz.standort!=null?zz.standort:(w.standort||""),zeitpunkt:new Date().toISOString(),gebucht_von:(curUser&&(curUser.monteurId||curUser.id))||"",quelle:quelle});setWzVl(p=>_wzVerlaufSortiert([...p,{...z,_lokal:1}]));if(!zz.nurLokal)SQ.push({url:"/api/wz-verlauf",method:"POST",body:zz.nurWennBei?{...z,_nurWennBei:zz.nurWennBei}:z});return z;};/* nurLokal: die Zeile reist im Eintrag eines anderen Weges mit (Uebernahme, _vl) */
   const _wzVlName=(id)=>{if(!id)return "";const m=(monteure||[]).find(x=>x.id===id);return m?m.n:"";};
   const _wzVerlaufBox=(wzId)=>{const rows=_wzVerlaufFuer(wzVl,wzId);return React.createElement('div', { 'data-wz-verlauf': wzId, style: {...CC(),marginTop:12}}
     , React.createElement('div', { style: {fontSize:14,fontWeight:700,marginBottom:8,display:"flex",alignItems:"center",gap:6}}, _ik("uhr",16), "Verlauf")
@@ -37935,8 +37970,10 @@ function WerkzeugView({werkzeuge,setWerkzeuge,monteure,ww,curUser,pushNotif,proj
     );};
   /* v3.9.1180 Punkt 3: Uebernahme bestaetigen. Empfaenger = eigene Monteur-Id (curUser.monteurId). Offline-fest: lokal sofort, PUT + Verlaufszeile ueber die Warteschlange. */
   const _wzMeineOffen=_myMid?werkzeuge.filter(w=>w&&w.uebernahme_offen===true&&w.zugewiesen===_myMid):[];
-  const _wzUebernahme=(w,ja)=>{if(!w||!_myMid||w.zugewiesen!==_myMid||w.uebernahme_offen!==true)return;setWerkzeuge(p=>p.map(x=>x.id===w.id?{...x,uebernahme_offen:false}:x));SQ.push({url:"/api/werkzeuge/"+w.id,method:"PUT",body:{uebernahme_offen:false}});_wzVlBuchen(w,ja?"uebernahme_bestaetigt":"uebernahme_abgelehnt","",{person:_myMid});if(!ja)_optionalChain([pushNotif,'optionalCall',_wue=>_wue("tool_checkout","Werkzeug-Übernahme abgelehnt",(w.name||"Gerät")+" – abgelehnt von "+((curUser&&curUser.name)||"")+". Status und Zuweisung bleiben, bitte im Büro klären.")]);if(window.__toast)window.__toast(ja?(w.name||"Gerät")+": Übernahme bestätigt":(w.name||"Gerät")+": abgelehnt – das Büro sieht es und klärt es mit dir",ja?"success":"info");};
+  const _wzUebernahme=(w,ja)=>{if(!w||!_myMid||w.zugewiesen!==_myMid||w.uebernahme_offen!==true)return;setWerkzeuge(p=>p.map(x=>x.id===w.id?{...x,uebernahme_offen:false}:x));const _vl=_wzVlBuchen(w,ja?"uebernahme_bestaetigt":"uebernahme_abgelehnt","",{person:_myMid,nurLokal:1});SQ.push({url:"/api/werkzeuge/"+w.id,method:"PUT",body:{uebernahme_offen:false,_nurWennZugewiesen:_myMid,...(_vl?{_vl:_vl}:{})}});/* bedingt (_wzUebernahmeBedingt): gilt nur, solange das Geraet noch offen bei mir steht; die Verlaufszeile nur, wenn das gilt. Die Meldung ans Buero entsteht auf den Buero-Geraeten (WZ_UE_ROLLEN) - das Telefon des Monteurs kennt die Buero-Konten nicht. */if(window.__toast)window.__toast(ja?(w.name||"Gerät")+": Übernahme bestätigt":(w.name||"Gerät")+": abgelehnt – das Büro sieht es und klärt es mit dir",ja?"success":"info");};
   const _wzUeBadge=(w)=>{const s=_wzUebernahmeStand(w,wzVl);if(!s)return null;return React.createElement('span', { 'data-wz-uebernahme': s, style: {display:"inline-block"}}, React.createElement(Badge, { text: s==="offen"?"noch nicht bestätigt":"Übernahme abgelehnt", color: s==="offen"?"#eab308":"#f97316"}));};
+  /* Abgelehnte Uebernahme: jedes Buero-Konto (WZ_UE_ROLLEN) erzeugt sich seinen Hinweis selbst, sobald es die Ablehnung im Verlauf sieht (deterministische id je Verlaufszeile, keine Wiederholung). */
+  _react.useEffect.call(void 0, ()=>{if(!curUser||WZ_UE_ROLLEN.indexOf(curUser.role)<0||!wzVl.length)return;_wzUeAbgelehnt(werkzeuge,wzVl).forEach(x=>{if(!x.row||x.row._lokal)return;_optionalChain([pushNotif,'optionalCall',_wue=>_wue("tool_checkout","Werkzeug-Übernahme abgelehnt",(x.w.name||"Gerät")+(x.w.inventarnr?" ("+x.w.inventarnr+")":"")+" – abgelehnt von "+(_wzVlName(x.row.person)||"Monteur")+", "+_wzZeitpunktText(x.row.zeitpunkt)+". Status und Zuweisung sind unverändert, bitte klären.",[curUser.id],"wzue|"+x.row.id)]);});},[wzVl,werkzeuge,curUser]);
   const _wzUebernahmeKarte=()=>{if(!_wzMeineOffen.length)return null;const n=_wzMeineOffen.length;return React.createElement('div', { 'data-wz-uebernahme-karte': "1", role: "region", 'aria-label': "Werkzeug-Übernahme bestätigen", style: {...CC(),borderColor:UI.marke,marginBottom:12}}
     , React.createElement('div', { style: {fontSize:15,fontWeight:700,marginBottom:4,display:"flex",alignItems:"center",gap:6}}, _ik("werkzeug",18), n===1?"1 Gerät wartet auf deine Bestätigung":n+" Geräte warten auf deine Bestätigung")
     , React.createElement('div', { style: {fontSize:13,color:V.dm,marginBottom:8}}, "Das Büro hat dir diese Geräte zugewiesen. Bitte bestätige, dass du sie bekommen hast.")
@@ -38283,8 +38320,8 @@ function WerkzeugView({werkzeuge,setWerkzeuge,monteure,ww,curUser,pushNotif,proj
 
               , scannedWz.status==="kalibrierung"&&(React.createElement('div', {}
                 , React.createElement('div', { style: {fontSize:12,color:V.dm,marginBottom:8}}, "Kalibrierung fällig" )
-                , React.createElement('button', { onClick: ()=>{const _patch={letzteKalib:td2(),naechsteKalib:_wzPlusMonate(td2(),_wzKalibFrist(scannedWz)),status:"verfuegbar"};/* v3.9.1180: Frist je Geraet (kalib_frist_monate, Vorgabe 12 Monate) statt fest 6 Monate */setWerkzeuge(p=>p.map(w=>w.id===scannedWz.id?{...w,..._patch}:w));/* v3.8.49 Bug-Fix: Kalibrierungs-Update wurde nicht persistiert — Werkzeug zeigte nach Reload wieder "Kalibrierung fällig", obwohl frisch kalibriert. */SQ.push({url:"/api/werkzeuge/"+scannedWz.id,method:"PUT",body:_patch});setScannedWz(p=>({...p,..._patch}));setScanMsg("Kalibriert & verfügbar");}, style: {...bgS,width:"100%",padding:"14px 18px",fontSize:14}}, "Als kalibriert markieren"   )
-                , React.createElement('div', { style: {fontSize:UI.fMeta,color:V.dm,marginTop:6}}, "Nächster Termin danach: in "+_wzKalibFrist(scannedWz)+" Monaten ("+_wzDatumText(_wzPlusMonate(td2(),_wzKalibFrist(scannedWz)))+")")
+                , canDo("wz_edit",curUser)&&React.createElement('button', { onClick: ()=>{if(!canDo("wz_edit",curUser))return;const _patch={letzteKalib:td2(),naechsteKalib:_wzPlusMonate(td2(),_wzKalibFrist(scannedWz)),status:"verfuegbar"};/* Sicherheitspruefung 27.12.: Kalibrierung bestaetigen ist Buero-Sache wie Ein/Aus (wz_edit), Knopf und Handler *//* v3.9.1180: Frist je Geraet (kalib_frist_monate, Vorgabe 12 Monate) statt fest 6 Monate */setWerkzeuge(p=>p.map(w=>w.id===scannedWz.id?{...w,..._patch}:w));/* v3.8.49 Bug-Fix: Kalibrierungs-Update wurde nicht persistiert — Werkzeug zeigte nach Reload wieder "Kalibrierung fällig", obwohl frisch kalibriert. */SQ.push({url:"/api/werkzeuge/"+scannedWz.id,method:"PUT",body:_patch});setScannedWz(p=>({...p,..._patch}));setScanMsg("Kalibriert & verfügbar");}, style: {...bgS,width:"100%",padding:"14px 18px",fontSize:14}}, "Als kalibriert markieren"   )
+                , canDo("wz_edit",curUser)&&React.createElement('div', { style: {fontSize:UI.fMeta,color:V.dm,marginTop:6}}, "Nächster Termin danach: in "+_wzKalibFrist(scannedWz)+" Monaten ("+_wzDatumText(_wzPlusMonate(td2(),_wzKalibFrist(scannedWz)))+")")
               ))
 
               , !["verfuegbar","ausgegeben","reparatur","kalibrierung"].includes(scannedWz.status)&&(React.createElement('div', {}

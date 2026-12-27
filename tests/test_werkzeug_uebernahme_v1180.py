@@ -70,8 +70,8 @@ def test_mit_spalte_bestaetigen_und_ablehnen(index_html, node_exe, tmp_path):
     r = node_json(node_exe, tmp_path, _prog(index_html, True), "ue_mit.js")
     assert r["lokalNachAusgabe"] == [True, True, True, False], r["lokalNachAusgabe"]
     assert r["evaOffen"] == ["W1", "W2"], r["evaOffen"]
-    assert r["evaQueue"] == ['/api/werkzeuge/W1 {"uebernahme_offen":false}', '/api/wz-verlauf {"art":"uebernahme_bestaetigt"}',
-                             '/api/werkzeuge/W2 {"uebernahme_offen":false}', '/api/wz-verlauf {"art":"uebernahme_abgelehnt"}'], r["evaQueue"]
+    # Sicherheitspruefung 27.12.: EIN bedingter Eintrag je Antwort, die Verlaufszeile reist darin mit (_vl) und wird nur geschrieben, wenn er gilt
+    assert r["evaQueue"] == ['/api/werkzeuge/W1 {"uebernahme_offen":false}', '/api/werkzeuge/W2 {"uebernahme_offen":false}'], r["evaQueue"]
     assert r["evaOffenDanach"] == []
     assert r["fremd"] == 0, "fremdes Geraet darf nicht bestaetigt werden"
     # Ablehnen: status/zugewiesen bleiben, nur das Feld ist zu; Buero sieht "abgelehnt"

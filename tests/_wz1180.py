@@ -44,6 +44,8 @@ def grund(index_html, heute="2026-12-26"):
         funktion(index_html, "_isValidKalibDate"),
         funktion(index_html, "_wzKalibFaellig"),
         funktion(index_html, "_optionalChain"),
+        funktion(index_html, "_rlsLeer"),
+        "window.EV=[];window.dispatchEvent=function(e){window.EV.push(e);};function CustomEvent(n,o){this.type=n;this.detail=o&&o.detail;}",
     ]) + "\n"
 
 
