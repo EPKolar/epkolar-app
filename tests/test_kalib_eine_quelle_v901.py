@@ -173,8 +173,12 @@ def test_nur_eine_datumsrechnung(index_html):
     """
     code = nur_code(index_html)
     treffer = re.findall(r"naechsteKalib\s*<=?[^=]", code)
-    assert len(treffer) == 2, (
-        "Erwartet 2 Datumsvergleiche auf naechsteKalib (Helfer + overdue-Push), "
+    # v3.9.1180: der overdue-Push ist durch die Kalibrier-Erinnerung ersetzt (_wzKalibStufe rechnet
+    # in Tagen ueber _wzTageBis, kein Textvergleich). Erlaubt bleibt genau EIN Textvergleich (_wzKalibFaellig);
+    # die zweite Quelle ist _wzKalibStufe und wird unten verlangt.
+    assert "function _wzKalibStufe(w,heute){" in code and "_wzTageBis(heute,w.naechsteKalib)" in code, "Die Erinnerung rechnet nicht mehr ueber _wzTageBis."
+    assert len(treffer) == 1, (
+        "Erwartet 1 Datumsvergleich auf naechsteKalib (Helfer), "
         "gefunden %d.%s%s" % (len(treffer), chr(10), fundstellen(code, "naechsteKalib<")))
     assert "function _wzKalibFaellig(w){" in code, "Die eine Quelle fehlt."
     assert "w.status==='kalibrierung'" in code.split("function _wzKalibFaellig(w){")[1][:200], \

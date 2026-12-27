@@ -77,8 +77,9 @@ def test_alle_zuweisungs_stellen_umgestellt(index_html):
     zeilen = [l for l in index_html.splitlines() if not l.startswith("const APP_VERSION=")]
     n = len(re.findall(r"_maWaehlbar\(", "\n".join(zeilen)))
     # v3.9.1053: 23 -> 24 - AS-Formular: _maWaehlbar zusaetzlich im _optFremd-Zweig (ehrliche Leer-/Fremd-Option, A55 S075486).
-    assert n == 24, (
-        "Erwartet 1 Definition + 23 Zuweisungs-Auswahlen = 24 '_maWaehlbar('; "
+    # v3.9.1180: 24 -> 25 - Werkzeug-Bestandspruefung, Auswahl "Person" (wessen Geraete geprueft werden) zeigt nur waehlbare Mitarbeiter.
+    assert n == 25, (
+        "Erwartet 1 Definition + 24 Zuweisungs-Auswahlen = 25 '_maWaehlbar('; "
         "gefunden %d. Neue Zuweisung dazugekommen oder eine entfernt?" % n
     )
 

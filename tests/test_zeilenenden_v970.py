@@ -62,8 +62,11 @@ def test_die_zeilenzahl_ist_plausibel():
         "\U0001F534 index.html hat %d Zeilen - erwartet sind rund 30 000.\n"
         "  Entweder ist die Datei massiv gewachsen oder ein Umsteller hat sie "
         "angefasst." % crlf)
-    assert 3_000_000 < groesse < 5_000_000, (
-        "\U0001F534 index.html ist %d Bytes gross - erwartet sind rund 3,7 "
+    # v3.9.1180 (27.12.2026): Obergrenze 5,0 -> 6,0 Mio. Bytes. Die Datei ist ueber Werkzeug (Verlauf, Erinnerung,
+    # Uebernahme, Bestandspruefung), Kilometer und A6 regulaer auf 5,02 Mio. gewachsen (bce7b9b: unter 5,0 Mio.).
+    # Der eigentliche Riegel gegen den pauschalen Umsteller ist die Zeilenzahl oben, unveraendert.
+    assert 3_000_000 < groesse < 6_000_000, (
+        "\U0001F534 index.html ist %d Bytes gross - erwartet sind rund 5 "
         "Millionen." % groesse)
 
 
