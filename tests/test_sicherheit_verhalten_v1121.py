@@ -21,8 +21,11 @@ import pytest
 NODE = shutil.which("node")
 needs_node = pytest.mark.skipif(not NODE, reason="node fehlt")
 
-ROLLEN = ["admin", "buero", "projektleiter", "techniker", "obermonteur", "monteur", "helfer", "lager_display"]
+# v3.9.1181 A6 (GF 26.12.2026): SV-Nr. sehen/aendern admin, buero, projektleiter, lagerleitung (_maSvAdrRolle);
+# Reisepass unveraendert nur admin, buero (_maPersDatenRolle). lagerleitung mitgeprueft.
+ROLLEN = ["admin", "buero", "projektleiter", "lagerleitung", "techniker", "obermonteur", "monteur", "helfer", "lager_display"]
 STAFF_PERS = {"admin", "buero"}
+STAFF_SV = {"admin", "buero", "projektleiter", "lagerleitung"}
 
 
 def _block(src, kopf, ende):
@@ -45,12 +48,12 @@ def _mask(src):
 
 
 def _persrolle(src):
-    return _block(src, "function _maPersDatenRolle(u){", "\n}")
+    return _block(src, "function _maPersDatenRolle(u){", "\n}") + "\n" + _block(src, "function _maSvAdrRolle(u){", "\n}")  # v3.9.1181 A6
 
 
 def _detail_zeilen(src):
     """SV-Nr.- und Reisepass-Zeile aus dem Mitarbeiter-Detail (bis vor die Geburtsdatum-Zeile)."""
-    kopf = ", React.createElement('span', { style: {color:V.dm}}, \"SV-Nr.\"), _maPersDatenRolle(curUser)?"
+    kopf = ", React.createElement('span', { style: {color:V.dm}}, \"SV-Nr.\"), _maSvAdrRolle(curUser)?"  # v3.9.1181 A6
     ende = ", React.createElement('span', { style: {color:V.dm}}, \"Geburtsdatum\")"
     i = src.index(kopf)
     assert src.count(kopf) == 1, "SV-Nr.-Zeile im Mitarbeiter-Detail nicht eindeutig"
@@ -192,9 +195,16 @@ def _pruefe_detail(out):
         sichtbar = [t["s"] for t in o["teile"] if t["art"] in ("text", "input")]
         alles = " ".join(sichtbar)
         assert o["pers"] is (role in STAFF_PERS), o
+        inputs = [t["s"] for t in o["teile"] if t["art"] == "input"]
         if role in STAFF_PERS:
-            inputs = [t["s"] for t in o["teile"] if t["art"] == "input"]
             assert inputs == [sv, rp], o  # Klartext editierbar
+            continue
+        if role in STAFF_SV:  # v3.9.1181 A6: SV-Nr. editierbar, Reisepass weiter maskiert
+            assert inputs == [sv], o
+            texte_ohne_input = " ".join(t["s"] for t in o["teile"] if t["art"] == "text")
+            assert not any(c.isdigit() for c in texte_ohne_input), o
+            if rp:
+                assert rp not in alles and "P 4" not in alles and "•••••••" in sichtbar, o
             continue
         assert not any(t["art"] == "input" for t in o["teile"]), ("Nicht-Staff bekommt Eingabefeld", o)
         # keine Ziffer der SV-Nr. / Passnummer, kein Teil der Passnummer
@@ -213,7 +223,7 @@ def test_mitarbeiter_detail_svnr_reisepass_je_rolle(index_html):
     _pruefe_detail(out)
     # mit Maske: Nicht-Staff sieht fuer die SV-Nr. genau die feste Maske
     for o in out:
-        if o["role"] not in STAFF_PERS and o["svnr"]:
+        if o["role"] not in STAFF_SV and o["svnr"]:  # v3.9.1181 A6
             assert "•••• •••••" in [t["s"] for t in o["teile"]], o
 
 
