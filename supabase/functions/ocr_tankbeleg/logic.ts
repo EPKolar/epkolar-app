@@ -22,7 +22,7 @@ export const KM_SPRUNG_TACHO = 20000;
 export const KM_SICHER = 5000;
 
 const LABEL =
-  /(KILOMETER\s*-?\s*STAND|KM\s*[-.]?\s*STAND|KM\s*[-.]?\s*STD\b\.?|TACHO\s*-?\s*STAND|TACHO|ODOMETER|LAUFLEISTUNG|KILOMETER(?!\s*-?\s*PREIS)|(?:^|[^A-Z0-9])KM\s*[:=](?!\s*\/)|^\s*KM\b(?!\s*\/))/i;
+  /(K[I1L]L[O0]METER\s*-?\s*STAND|Z(?:AE|Ä|A)HLER\s*-?\s*STAND|KILOMETER\s*-?\s*STAND|KM\s*[-.]?\s*STAND|KM\s*[-.]?\s*STD\b\.?|TACHO\s*-?\s*STAND|TACHO|ODOMETER|LAUFLEISTUNG|KILOMETER(?!\s*-?\s*PREIS)|(?:^|[^A-Z0-9])KM\s*[:=](?!\s*\/)|^\s*KM\b(?!\s*\/))/i;
 
 /** Ganze km-Zahl aus einem Token, sonst null. Zeiten, Datumsangaben, Dezimalzahlen und STAN/BATCH fallen raus. */
 export function tokenZahl(roh: string): number | null {
@@ -43,7 +43,7 @@ export function zahlenIn(seg: string): number[] {
   let s = String(seg || "");
   s = s.replace(/\b\d{1,2}[.\-\/]\d{1,2}[.\-\/]\d{2,4}\b/g, " "); // Datum
   s = s.replace(/\b\d{1,2}:\d{2}(?::\d{2})?\b/g, " "); // Uhrzeit
-  s = s.replace(/(^|[^\d.,])(\d{1,3}(?:[  ]\d{3})+)(?![\d]|[.,]\d)/g, (_m, a: string, b: string) => a + b.replace(/[  ]/g, ""));
+  s = s.replace(/(^|[^\d.,])(\d{1,3}(?:[ \u00a0]\d{3})+)(?![\d]|[.,]\d)/g, (_m, a: string, b: string) => a + b.replace(/[ \u00a0]/g, ""));
   const out: number[] = [];
   const re = /\d[\d.,:'’\/]*/g;
   let m: RegExpExecArray | null;
@@ -54,6 +54,16 @@ export function zahlenIn(seg: string): number[] {
     if (n !== null) out.push(n);
   }
   return out;
+}
+
+/** Lesefehler in km-Zahlen glaetten. Nur auf Text hinter einer km-Bezeichnung oder vom Tacho anwenden, nie auf den ganzen Beleg. */
+export function kmGlaetten(seg: string): string {
+  let s = String(seg || "");
+  s = s.replace(/[0-9OoIl|]{5,7}(?![0-9A-Za-z])/g, (w) => (w.match(/\d/g) || []).length >= 4 ? w.replace(/[Oo]/g, "0").replace(/[Il|]/g, "1") : w);
+  s = s.replace(/(^|[^\d.,])(\d(?: \d){4,6})(?![\d.,]| \d)/g, (_m, a: string, b: string) => a + b.replace(/ /g, ""));
+  s = s.replace(/(^|[^\d.,])(\d{2,3}),(\d{3})(?![\d.,])/g, "$1$2$3");
+  s = s.replace(/(^|[^\d.,])(\d{5,6})[.,]\d(?!\d)/g, "$1$2");
+  return s;
 }
 
 function plausibel(n: number, vorher: number, sprung: number, ohneVorherMin: number): boolean {
@@ -91,7 +101,9 @@ export function kmAusText(text: string, vorherKm?: number | string | null, art?:
 
   if (art === "tacho") {
     const ok: { n: number; z: string }[] = [];
-    for (const l of L) for (const n of zahlenIn(l)) {
+    const T = [...L];
+    for (let i = 0; i + 1 < L.length; i++) if (/^\s*\d{2,3}\s*$/.test(L[i]) && /^\s*\d{3}\s*km\s*$/i.test(L[i + 1])) T.push(L[i].trim() + " " + L[i + 1].trim());
+    for (const l of T) for (const n of zahlenIn(kmGlaetten(l))) {
       if (plausibel(n, vk, KM_SPRUNG_TACHO, 1000)) ok.push({ n, z: l });
       else if (vk > 0 && n >= 10000) merke(n, l);
     }
@@ -105,15 +117,17 @@ export function kmAusText(text: string, vorherKm?: number | string | null, art?:
     const m = L[i].match(LABEL);
     if (!m) continue;
     const rest = L[i].slice((m.index || 0) + m[0].length);
-    let kand = zahlenIn(rest);
+    let kand = zahlenIn(kmGlaetten(rest));
     let z = L[i];
     if (!kand.length) {
       for (let k = 1; k <= 2 && i + k < L.length; k++) {
-        if (nurZahlZeile(L[i + k])) { kand = zahlenIn(L[i + k]); z = L[i] + " " + L[i + k]; break; }
+        if (nurZahlZeile(kmGlaetten(L[i + k]))) { kand = zahlenIn(kmGlaetten(L[i + k])); z = L[i] + " " + L[i + k]; break; }
         if (LABEL.test(L[i + k])) break;
       }
     }
-    for (const n of kand) { if (plausibel(n, vk, KM_SPRUNG_BELEG, 1)) return fertig(n, "beleg_label", z); merke(n, z); }
+    if (!kand.length && i > 0 && /^\s*\d[\d.' ]{3,8}\s*$/.test(L[i - 1])) { kand = zahlenIn(kmGlaetten(L[i - 1])).filter((n) => n >= 1000); z = L[i - 1] + " " + L[i]; }
+    kand.sort((a, b) => b - a);
+    for (const n of kand) { if (plausibel(n, vk, KM_SPRUNG_BELEG, 1000)) return fertig(n, "beleg_label", z); merke(n, z); }
   }
   // 2) Zahl + Einheit km (nicht km/h, nicht €/km)
   const reE = /(\d[\d.'\u2019 \u00a0]*)\s*km\b(?!\s*\/)/gi;
@@ -139,21 +153,28 @@ export function kmAusText(text: string, vorherKm?: number | string | null, art?:
 // wieder nebeneinander stehen.
 type Pt = { x?: number; y?: number };
 type Wort = { text: string; x: number; y: number; h: number };
+type Roh = { text: string; v: Pt[] };
 
 export function zeilenAusAnnotation(fta: unknown): string {
-  const worte: Wort[] = [];
+  const roh: Roh[] = [];
   try {
     // deno-lint-ignore no-explicit-any
     const pages = (fta as any)?.pages || [];
     for (const p of pages) for (const b of p?.blocks || []) for (const par of b?.paragraphs || []) for (const w of par?.words || []) {
       const text = (w?.symbols || []).map((s: { text?: string }) => s?.text || "").join("");
       const v: Pt[] = w?.boundingBox?.vertices || [];
-      if (!text || v.length < 4) continue;
-      const ys = v.map((q) => q.y || 0), xs = v.map((q) => q.x || 0);
-      const y0 = Math.min(...ys), y1 = Math.max(...ys);
-      worte.push({ text, x: Math.min(...xs), y: (y0 + y1) / 2, h: Math.max(1, y1 - y0) });
+      if (text && v.length >= 4) roh.push({ text, v });
     }
   } catch { return ""; }
+  // Leserichtung: Ecke 0 -> Ecke 1 ist die Oberkante des Wortes, auch bei gedrehtem Bild. Laengere Woerter messen genauer.
+  const winkel = roh.filter((w) => w.text.length >= 4).map((w) => Math.atan2((w.v[1].y || 0) - (w.v[0].y || 0), (w.v[1].x || 0) - (w.v[0].x || 0))).sort((a, b) => a - b);
+  const wi = winkel.length ? winkel[Math.floor(winkel.length / 2)] : 0;
+  const co = Math.cos(-wi), si = Math.sin(-wi);
+  const worte: Wort[] = roh.map(({ text, v }) => {
+    const q = v.map((p) => ({ x: (p.x || 0) * co - (p.y || 0) * si, y: (p.x || 0) * si + (p.y || 0) * co }));
+    const ys = q.map((p) => p.y), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    return { text, x: Math.min(...q.map((p) => p.x)), y: (y0 + y1) / 2, h: Math.max(1, y1 - y0) };
+  });
   if (!worte.length) return "";
   const hs = worte.map((w) => w.h).sort((a, b) => a - b);
   const tol = hs[Math.floor(hs.length / 2)] * 0.6;

@@ -35953,6 +35953,16 @@ function FahrzeugView({fahrzeuge:fahrzeugeAlle,setFahrzeuge,monteure,ww,curUser,
     }
     return out;
   }
+  /* v3.9.1180: Lesefehler in km-Zahlen glaetten (O statt 0, 1 2 3 4 5 6, 123,456, 123456,7). Nur auf Text hinter einer
+     km-Bezeichnung oder vom Tacho, nie auf den ganzen Beleg. Abschrift von kmGlaetten() in logic.ts. */
+  function _kmGlaetten(seg){
+    let s=String(seg||'');
+    s=s.replace(/[0-9OoIl|]{5,7}(?![0-9A-Za-z])/g,function(w){return (w.match(/\d/g)||[]).length>=4?w.replace(/[Oo]/g,'0').replace(/[Il|]/g,'1'):w;});
+    s=s.replace(/(^|[^\d.,])(\d(?: \d){4,6})(?![\d.,]| \d)/g,function(m0,a1,b1){return a1+b1.replace(/ /g,'');});
+    s=s.replace(/(^|[^\d.,])(\d{2,3}),(\d{3})(?![\d.,])/g,'$1$2$3');
+    s=s.replace(/(^|[^\d.,])(\d{5,6})[.,]\d(?!\d)/g,'$1$2');
+    return s;
+  }
   function _kmAusText(text,vorherKm,art){
     const leer={km:'',quelle:'',sicher:false,stelle:'',unplausibel:''};
     const roh=String(text||'');if(!roh.trim())return leer;
@@ -35966,18 +35976,21 @@ function FahrzeugView({fahrzeuge:fahrzeugeAlle,setFahrzeuge,monteure,ww,curUser,
     const ende=function(){return unpl?{km:'',quelle:'',sicher:false,stelle:kurz(unpl.z),unplausibel:String(unpl.n)}:leer;};
     if(art==='tacho'){
       const ok=[];
-      for(let i=0;i<L.length;i++){const zz=_kmZahlenIn(L[i]);for(let j=0;j<zz.length;j++){if(plaus(zz[j],20000,1000))ok.push({n:zz[j],z:L[i]});else if(vk>0&&zz[j]>=10000)merke(zz[j],L[i]);}}
+      const T=L.slice();for(let i=0;i+1<L.length;i++)if(/^\s*\d{2,3}\s*$/.test(L[i])&&/^\s*\d{3}\s*km\s*$/i.test(L[i+1]))T.push(L[i].trim()+' '+L[i+1].trim());
+      for(let i=0;i<T.length;i++){const zz=_kmZahlenIn(_kmGlaetten(T[i]));for(let j=0;j<zz.length;j++){if(plaus(zz[j],20000,1000))ok.push({n:zz[j],z:T[i]});else if(vk>0&&zz[j]>=10000)merke(zz[j],T[i]);}}
       if(!ok.length)return ende();
       ok.sort(function(a,b){return vk>0?a.n-b.n:b.n-a.n;});
       return fertig(ok[0].n,'tacho',ok[0].z);
     }
-    const LABEL=/(KILOMETER\s*-?\s*STAND|KM\s*[-.]?\s*STAND|KM\s*[-.]?\s*STD\b\.?|TACHO\s*-?\s*STAND|TACHO|ODOMETER|LAUFLEISTUNG|KILOMETER(?!\s*-?\s*PREIS)|(?:^|[^A-Z0-9])KM\s*[:=](?!\s*\/)|^\s*KM\b(?!\s*\/))/i;
+    const LABEL=/(K[I1L]L[O0]METER\s*-?\s*STAND|Z(?:AE|\u00c4|A)HLER\s*-?\s*STAND|KILOMETER\s*-?\s*STAND|KM\s*[-.]?\s*STAND|KM\s*[-.]?\s*STD\b\.?|TACHO\s*-?\s*STAND|TACHO|ODOMETER|LAUFLEISTUNG|KILOMETER(?!\s*-?\s*PREIS)|(?:^|[^A-Z0-9])KM\s*[:=](?!\s*\/)|^\s*KM\b(?!\s*\/))/i;
     const nurZahl=function(l){return /^[\s\d.,'\u2019]*\d[\s\d.,'\u2019]*(km)?\s*$/i.test(l);};
     for(let i=0;i<L.length;i++){
       const m=L[i].match(LABEL);if(!m)continue;
-      let kand=_kmZahlenIn(L[i].slice((m.index||0)+m[0].length));let z=L[i];
-      if(!kand.length){for(let k=1;k<=2&&i+k<L.length;k++){if(nurZahl(L[i+k])){kand=_kmZahlenIn(L[i+k]);z=L[i]+' '+L[i+k];break;}if(LABEL.test(L[i+k]))break;}}
-      for(let j=0;j<kand.length;j++){if(plaus(kand[j],100000,1))return fertig(kand[j],'beleg_label',z);merke(kand[j],z);}
+      let kand=_kmZahlenIn(_kmGlaetten(L[i].slice((m.index||0)+m[0].length)));let z=L[i];
+      if(!kand.length){for(let k=1;k<=2&&i+k<L.length;k++){if(nurZahl(_kmGlaetten(L[i+k]))){kand=_kmZahlenIn(_kmGlaetten(L[i+k]));z=L[i]+' '+L[i+k];break;}if(LABEL.test(L[i+k]))break;}}
+      if(!kand.length&&i>0&&/^\s*\d[\d.' ]{3,8}\s*$/.test(L[i-1])){kand=_kmZahlenIn(_kmGlaetten(L[i-1])).filter(function(n){return n>=1000;});z=L[i-1]+' '+L[i];}
+      kand.sort(function(a,b){return b-a;});
+      for(let j=0;j<kand.length;j++){if(plaus(kand[j],100000,1000))return fertig(kand[j],'beleg_label',z);merke(kand[j],z);}
     }
     const reE=/(\d[\d.'\u2019 \u00a0]*)\s*km\b(?!\s*\/)/gi;
     for(let i=0;i<L.length;i++){
@@ -36037,8 +36050,8 @@ function FahrzeugView({fahrzeuge:fahrzeugeAlle,setFahrzeuge,monteure,ww,curUser,
           {
             const _ke=_kmAusAntwort(_j,_vk,'beleg');const _km=_ke.km;
             if(_km){setTankKm(_km);_tankKmVorschlag({feld:_km,km:_km,stelle:_ke.stelle,unplausibel:''},_vk);_any=true;}
-            else if(_ke.unplausibel){_tankKmVorschlag({feld:tankKm,km:'',stelle:_ke.stelle,unplausibel:_ke.unplausibel},_vk);_toast("⚠️ km vom Beleg unplausibel ("+_ke.unplausibel+") — nicht übernommen, bitte prüfen");}
-            else if(_j.km){_toast("⚠️ km vom Beleg unplausibel/nicht erkannt — bitte prüfen");}
+            else if(_ke.unplausibel){_tankKmVorschlag({feld:tankKm,km:'',stelle:_ke.stelle,unplausibel:_ke.unplausibel},_vk);_toast("⚠️ km am Foto "+_ke.unplausibel+(_vk>0?", im Fahrzeug "+_vk:"")+" — nicht übernommen, bitte im Büro prüfen");}
+            else{_toast("km-Stand am Beleg nicht gefunden — bitte den Tacho fotografieren oder eintippen");}/* v3.9.1180: auch ohne _j.km Hinweis auf das Tacho-Foto */
           }
           _toast(_any?"📷 Werte aus Beleg erkannt (Google Vision) — bitte prüfen!":"📷 Beleg gespeichert — Werte manuell eingeben");
         }else{
@@ -36845,7 +36858,7 @@ function FahrzeugView({fahrzeuge:fahrzeugeAlle,setFahrzeuge,monteure,ww,curUser,
             , React.createElement('div', {}, React.createElement('span', { style: LL()}, "Datum *" ), React.createElement('input', { type: "date", value: tankDatum, onChange: e=>setTankDatum(e.target.value), style: II()} ))
             , React.createElement('div', {}, React.createElement('span', { style: LL()}, "Liter *" ), React.createElement('input', { type: "text", inputMode:"decimal", autoComplete:"off", value: tankLiter, onChange: e=>setTankLiter(e.target.value), style: II(), placeholder: "z.B. 52,3" , autoFocus: true} )/* v3.9.1092: text+decimal statt number; gelesen im _tankConfirmModal ueber _fzZahl */)
             , React.createElement('div', {}, React.createElement('span', { style: LL()}, "Gesamtpreis (€)" ), React.createElement('input', { type: "text", inputMode:"decimal", autoComplete:"off", value: tankPreis, onChange: e=>setTankPreis(e.target.value), style: II(), placeholder: "z.B. 89,50" } ))
-            , React.createElement('div', {}, React.createElement('span', { style: LL()}, "km-Stand *" ), React.createElement('input', { type: "text", inputMode:"numeric", pattern:"[0-9]*", autoComplete:"off", value: tankKm, onChange: e=>setTankKm(e.target.value), onBlur: e=>setTankKm(_ganzText(e.target.value)), style: II()} ), tankKmOcr&&tankKmOcr.fz===showTank&&tankKm===tankKmOcr.feld&&(_ganzZahl(((fahrzeuge||[]).find(f=>f.id===showTank)||{}).kmStand)||0)===tankKmOcr.vk&&React.createElement('div', { style: {fontSize:UI.fMeta,color:"#f97316",fontWeight:600,marginTop:2}}, (tankKmOcr.km?"aus Foto erkannt – bitte prüfen":"Foto zeigt "+tankKmOcr.unplausibel+" – unplausibel, nicht übernommen")+(tankKmOcr.stelle?" · »"+tankKmOcr.stelle+"«":"")))
+            , React.createElement('div', {}, React.createElement('span', { style: LL()}, "km-Stand *" ), React.createElement('input', { type: "text", inputMode:"numeric", pattern:"[0-9]*", autoComplete:"off", value: tankKm, onChange: e=>setTankKm(e.target.value), onBlur: e=>setTankKm(_ganzText(e.target.value)), style: II()} ), tankKmOcr&&tankKmOcr.fz===showTank&&tankKm===tankKmOcr.feld&&(_ganzZahl(((fahrzeuge||[]).find(f=>f.id===showTank)||{}).kmStand)||0)===tankKmOcr.vk&&React.createElement('div', { style: {fontSize:UI.fMeta,color:"#f97316",fontWeight:600,marginTop:2}}, (tankKmOcr.km?"aus Foto erkannt – bitte prüfen":"Foto zeigt "+tankKmOcr.unplausibel+(tankKmOcr.vk>0?", im Fahrzeug "+tankKmOcr.vk:"")+" – unplausibel, nicht übernommen, bitte im Büro prüfen")+(tankKmOcr.stelle?" · »"+tankKmOcr.stelle+"«":"")))
           )
           , tankLiter&&tankPreis&&_fzZahl(tankLiter)>0&&React.createElement('div', { style: {fontSize:12,color:V.acTx,fontWeight:600,marginBottom:6}}, "Literpreis: "  , _fzDE((_fzZahl(tankPreis)/_fzZahl(tankLiter)),3), " €/L" )
           , React.createElement('div', { style: {display:"flex",gap:6}}, React.createElement('button', { onClick: ()=>addTank(sel), style: bpS}, _ikVw("abnahme","Speichern") ), React.createElement('button', { title: "Abbrechen", 'aria-label': "Abbrechen", onClick: ()=>{setShowTank(null);setTankFoto("");}, style: bsS()}, _ik("kreuz",16)))
