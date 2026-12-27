@@ -204,19 +204,21 @@ console.log(JSON.stringify(out));
     out = json.loads(run_node_snippet(node_exe, js))
     assert out["admin"] == [True, True]
     assert out["buero"] == [True, True]
-    assert out["projektleiter"] == [True, True]  # v3.9.1181 A6 (GF 26.12.2026): PL sieht/aendert Personaldaten wieder; vorher [False, True] (1104)
+    assert out["projektleiter"] == [False, True]
     for r in FELD:
         assert out[r] == [False, False]
 
 
 def _ma_fehler(ma):
     f = []
-    for feld in ("svnr", "reisepass"):
-        if "_maPersDatenRolle(curUser)?React.createElement('input', { value: selM." + feld + "||\"\"" not in ma:
+    # v3.9.1181 A6 (GF 26.12.2026): SV-Nr. sehen/aendern jetzt admin, buero, projektleiter, lagerleitung
+    # (_maSvAdrRolle); der Reisepass bleibt unveraendert bei _maPersDatenRolle (admin, buero).
+    for feld, regel in (("svnr", "_maSvAdrRolle"), ("reisepass", "_maPersDatenRolle")):
+        if regel + "(curUser)?React.createElement('input', { value: selM." + feld + "||\"\"" not in ma:
             f.append(feld + " Detail")
-        if "_maPersDatenRolle(curUser)&&React.createElement('div', {}, React.createElement('label', { htmlFor:\"lbl_monteurNew_" + feld + "\"" not in ma:
+        if regel + "(curUser)&&React.createElement('div', {}, React.createElement('label', { htmlFor:\"lbl_monteurNew_" + feld + "\"" not in ma:
             f.append(feld + " Neu")
-    if "window._maskSVNR(selM.svnr,_maPersDatenRolle(curUser))" not in ma:
+    if "window._maskSVNR(selM.svnr,_maSvAdrRolle(curUser))" not in ma:
         f.append("svnr Maske")
     if "_maPersDatenRolle(curUser)?(selM.reisepass||" not in ma:
         f.append("reisepass Maske")
@@ -232,6 +234,7 @@ def test_mitarbeiter_svnr_reisepass_nur_admin_buero(roh):
 def test_mitarbeiter_umkehr_altstand_waere_rot(roh):
     ma = _komp(roh, "MitarbeiterView")
     alt = ma.replace("_maPersDatenRolle(curUser)&&", "").replace("_maPersDatenRolle(curUser)", "isAdmin")
+    alt = alt.replace("_maSvAdrRolle(curUser)&&", "").replace("_maSvAdrRolle(curUser)", "isAdmin")  # v3.9.1181 A6: SV-Nr. haengt an _maSvAdrRolle
     f = _ma_fehler(alt)
     for teil in ("svnr Detail", "reisepass Detail", "svnr Neu", "reisepass Neu", "svnr Maske", "reisepass Maske"):
         assert teil in f, teil

@@ -57,9 +57,7 @@ def test_staff_rolle_liegt_auf_modulebene_und_wird_delegiert(index_html):
 def test_nicht_staff_erreicht_die_liste_gar_nicht(index_html):
     """Der frueh-return ist der Grund, warum Teil A fuer Liste/KPIs/Detail
     gegenstandslos ist. Kippt er, muss dieser Test rot werden."""
-    # v3.9.1181 A6 (GF 26.12.2026): lagerleitung (_maPers) erreicht die Liste fuer die Personalfelder;
-    # monteur/helfer/techniker/obermonteur bleiben im Self-Service-Zweig (_maPersDatenRolle ist fuer sie falsch).
-    assert "if(!(isAdmin||_maPers) || (profilMode && _canSeeProfil)){" in index_html, (
+    assert "if(!isAdmin || (profilMode && _canSeeProfil)){" in index_html, (
         "Der Self-Service-Zweig fuer Nicht-Staff ist weg oder umformuliert - "
         "dann sehen monteur/helfer/techniker die MA-Liste, und Teil A des "
         "Auftrags wird ploetzlich relevant."

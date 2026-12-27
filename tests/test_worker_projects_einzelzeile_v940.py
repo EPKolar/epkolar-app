@@ -185,7 +185,7 @@ function _onAuthFail(){ }
 function _merkeRlsFehler(){ }
 function _mapBody(o){ return o; }
 async function _dbOhneDateien(t, i, d){ return d; }  // v3.9.1042: Datei-Waechter der Schreibhelfer - hier ohne Dateien ein Durchreicher
-function _sbSpaltenTab(t){ return t === "users" || t === "workers"; }  // v3.9.1181 A6 Personaldaten: neue Abhaengigkeit der Schreibhelfer; worker_projects ist keine Spaltenlisten-Tabelle
+function _sbSpaltenTab(t){ return t === "users" || t === "workers"; }  // v3.9.1181 A6 SV-Nr./Adresse: neue Abhaengigkeit der Schreibhelfer; worker_projects ist keine Spaltenlisten-Tabelle
 const _gemeldet = [];
 global.window = { __toast: (t)=>_gemeldet.push(["toast", String(t)]) };
 // Node 24 fuehrt `navigator` als Nur-Lese-Eigenschaft - eine einfache

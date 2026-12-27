@@ -1,11 +1,13 @@
 # -*- coding: utf-8 -*-
-"""v3.9.1181 A6 Personaldaten in workers (Entscheid GF 26.12.2026) - App-Seite.
+"""v3.9.1181 A6 SV-Nr./Adresse in workers (Entscheid GF 26.12.2026, praezisiert 27.12.) - App-Seite.
 
 Entscheid:
-  * Personalfelder (SV-Nr., Reisepass, Geburtsdatum, FS-Nr., Stundensatz, Adresse, Notfallkontakt,
-    Notizen) ALLER Mitarbeiter sehen und aendern: admin, buero, projektleiter, lagerleitung.
-  * Alle anderen angemeldeten Konten: nur die EIGENEN Personalfelder (nur Ansicht), aber alle Namen.
-  * Kiosk-Rollen (lager_display, stempel_terminal): nie Personalfelder, weiter Namen.
+  * NUR Adresse (adresse) und SV-Nummer (svnr) ALLER Mitarbeiter sehen und aendern:
+    admin, buero, projektleiter, lagerleitung.
+  * Alle anderen angemeldeten Konten: nur die EIGENE SV-Nr./Adresse (nur Ansicht), alle anderen Felder wie bisher.
+  * Kiosk-Rollen (lager_display, stempel_terminal): nie SV-Nr./Adresse, Anzeige sonst unveraendert.
+  * Alle anderen Felder (Telefon, Geburtsdatum, Fuehrerschein, FS-Nr., Reisepass, Stundensatz, ...) bleiben
+    fuer jede Rolle wie in bce7b9b (geladen und angezeigt).
 Die Datenbank bekommt spaeter Spaltenrechte (Entwurf SATZ-A6-workers-personaldaten.sql, nicht im Repo).
 Dann bricht jedes select=* auf workers und jede Schreibantwort (return=representation) ohne
 Spaltenliste mit 42501. Diese Version muss deshalb gegen die heutige DB UND nach dem Satz laufen.
@@ -22,10 +24,13 @@ import pytest
 NODE = shutil.which("node")
 needs_node = pytest.mark.skipif(not NODE, reason="node fehlt")
 
-GEMEINSAM = ["id", "name", "vorname", "role", "phone", "email", "fs", "eintritt", "austritt"]
-KIOSK = ["id", "name", "vorname", "role", "eintritt", "austritt"]
-PERS_APP = ["svnr", "reisepass", "stundensatz", "geb_dat", "fs_nr"]
-PERS_DB = PERS_APP + ["adresse", "notfallkontakt", "notizen"]
+GEMEINSAM = ["id", "name", "vorname", "role", "phone", "email", "fs", "geb_dat", "fs_nr", "reisepass", "stundensatz",
+             "eintritt", "austritt", "nfc_uid", "notfallkontakt", "notizen", "active", "created_at", "updated_at"]
+PERS_APP = ["svnr", "adresse"]
+PERS_DB = PERS_APP
+# _mapWorker liest diese Felder - alle (ausser svnr) muessen weiter fuer jede Rolle geladen werden
+MAPPER_DB = ["id", "name", "vorname", "role", "phone", "email", "fs", "geb_dat", "fs_nr", "reisepass", "eintritt",
+             "austritt", "stundensatz"]
 BERECHTIGT = ["admin", "buero", "projektleiter", "lagerleitung"]
 EIGENE = ["monteur", "helfer", "techniker", "obermonteur", ""]
 KIOSKROLLEN = ["lager_display", "stempel_terminal"]
@@ -65,11 +70,9 @@ def _selfuer_code(src):
     return "\n".join([
         _zeile(src, 'const _USER_SAFE_COLS="'),
         _zeile(src, 'const _WORKER_SAFE_COLS="'),
-        _zeile(src, 'const _WORKER_KIOSK_COLS="'),
         _zeile(src, 'const _WORKER_PERS_COLS="'),
         _zeile(src, "function _kontoJetzt(){"),
         _zeile(src, "function _istKioskRolle(r){"),
-        _zeile(src, "function _workerSpaltenFuer(role){"),
         _zeile(src, "function _sbSelFuer(table){"),
         _zeile(src, "function _sbSpaltenTab(table){"),
     ])
@@ -78,10 +81,12 @@ def _selfuer_code(src):
 # ── 1. Spaltenlisten ─────────────────────────────────────────────────────────
 def test_spaltenlisten_genau(index_html):
     assert _spalten(index_html, "_WORKER_SAFE_COLS") == GEMEINSAM
-    assert _spalten(index_html, "_WORKER_KIOSK_COLS") == KIOSK
     assert _spalten(index_html, "_WORKER_PERS_COLS") == PERS_APP
     for c in PERS_DB:
-        assert c not in GEMEINSAM and c not in KIOSK
+        assert c not in GEMEINSAM
+    for c in MAPPER_DB:
+        if c != "svnr":
+            assert c in GEMEINSAM, c  # bisher per select=* geladen -> weiter geladen
 
 
 @needs_node
@@ -97,10 +102,8 @@ localStorage.getItem=function(){return "{kaputt";};out.__kaputt=_sbSelFuer("work
 console.log(JSON.stringify(out));
 """ % (_selfuer_code(index_html), json.dumps(BERECHTIGT + EIGENE + KIOSKROLLEN))
     o = _node(js)
-    for r in BERECHTIGT + EIGENE:
-        assert o[r] == "select=" + ",".join(GEMEINSAM), r
-    for r in KIOSKROLLEN:
-        assert o[r] == "select=" + ",".join(KIOSK), r
+    for r in BERECHTIGT + EIGENE + KIOSKROLLEN:
+        assert o[r] == "select=" + ",".join(GEMEINSAM), r  # Kiosk: Anzeige unveraendert, nur ohne svnr/adresse
     assert o["__kaputt"] == "select=" + ",".join(GEMEINSAM)  # kaputter Speicher: nie select=*
     assert o["__users"].startswith("select=id,") and o["__projects"] == "select=*"
     assert o["__tab"] == [True, True, False]
@@ -209,7 +212,7 @@ def _pd_harness(index_html, szenario):
         _zeile(index_html, 'const _WORKER_PERS_COLS="'),
         _zeile(index_html, "function _kontoJetzt(){"),
         _zeile(index_html, "function _istKioskRolle(r){"),
-        _block(index_html, "function _maPersDatenRolle(u){"),
+        _block(index_html, "function _maSvAdrRolle(u){"),
         _block(index_html, "async function _sbRpcLesen(fn){"),
         _block(index_html, "async function _workersPersonaldatenLesen(){"),
         _block(index_html, "async function _workersMitPersonaldaten(rows){"),
@@ -221,7 +224,7 @@ async function _authRetry(f){return f();}
 function _fT(o){return o;} function _sbH(h){return h||{};}
 function _rlsLeer(l){return !!(l&&l.__rlsFehler);}
 function _antwort(st,body){return {ok:st>=200&&st<300,status:st,json:async()=>JSON.parse(body),text:async()=>body};}
-var ALLE=[{id:"w1",svnr:"S1",fs_nr:"F1",geb_dat:"2000-01-01",stundensatz:40,adresse:"A1"},{id:"w2",svnr:"S2",stundensatz:50}];
+var ALLE=[{id:"w1",svnr:"S1",adresse:"A1",reisepass:"X"},{id:"w2",svnr:"S2",adresse:"A2"}];
 async function fetch(url,o){
   anfragen.push(url);methoden.push((o&&o.method)||"GET");
   if(url.indexOf("/rpc/workers_personaldaten")>=0){if(S.pd==="netz")throw new Error("Failed to fetch");if(S.pd==="fehlt")return _antwort(404,'{"code":"PGRST202"}');if(S.pd==="verboten")return _antwort(403,'{"code":"42501"}');return _antwort(200,JSON.stringify(ALLE));}
@@ -245,9 +248,9 @@ def test_berechtigte_bekommen_alle_ueber_funktion_per_get(index_html, rolle):
     o = _pd_harness(index_html, {"rolle": rolle, "pd": "ok", "mid": "w9"})
     assert o["anfragen"] == ["https://x/rest/v1/rpc/workers_personaldaten"]
     assert o["methoden"] == ["GET"]
-    assert o["res"][0]["svnr"] == "S1" and o["res"][0]["stundensatz"] == 40 and o["res"][0]["geb_dat"] == "2000-01-01"
-    assert o["res"][1]["svnr"] == "S2"
-    assert "adresse" not in o["res"][0]  # nur die Felder, die die App nutzt
+    assert o["res"][0]["svnr"] == "S1" and o["res"][0]["adresse"] == "A1"
+    assert o["res"][1]["svnr"] == "S2" and o["res"][1]["adresse"] == "A2"
+    assert "reisepass" not in o["res"][0]  # aus der Funktion werden nur svnr/adresse uebernommen
 
 
 @needs_node
@@ -256,7 +259,7 @@ def test_andere_bekommen_nur_die_eigene_zeile(index_html, rolle):
     # Auch wenn der Server (fehlerhaft) alle Zeilen liefert: in die App kommt nur die eigene.
     o = _pd_harness(index_html, {"rolle": rolle, "pd": "ok", "mid": "w1"})
     assert o["methoden"] == ["GET"]
-    assert o["res"][0]["svnr"] == "S1" and o["res"][0]["fs_nr"] == "F1"
+    assert o["res"][0]["svnr"] == "S1" and o["res"][0]["adresse"] == "A1"
     assert o["res"][1] == {"id": "w2", "name": "Bert"}
 
 
@@ -311,12 +314,13 @@ def test_ladeweg_mischt_personaldaten(index_html):
 
 # ── 5. Rollenregel und Geraetespeicher ──────────────────────────────────────
 @needs_node
-def test_persdaten_rolle(index_html):
-    js = _block(index_html, "function _maPersDatenRolle(u){") + """
-const out={};for(const r of %s){out[r]=_maPersDatenRolle({role:r});}
+def test_sv_adr_rolle_und_reisepass_regel_unveraendert(index_html):
+    js = _block(index_html, "function _maSvAdrRolle(u){") + "\n" + _block(index_html, "function _maPersDatenRolle(u){") + """
+const out={};for(const r of %s){out[r]=[_maSvAdrRolle({role:r}),_maPersDatenRolle({role:r})];}
 console.log(JSON.stringify(out));""" % json.dumps(BERECHTIGT + EIGENE + KIOSKROLLEN)
     o = _node(js)
-    assert {r for r in o if o[r]} == set(BERECHTIGT)
+    assert {r for r in o if o[r][0]} == set(BERECHTIGT)
+    assert {r for r in o if o[r][1]} == {"admin", "buero"}  # Reisepass wie bce7b9b
 
 
 @needs_node
@@ -324,28 +328,30 @@ def test_geraetespeicher_schnitt(index_html):
     code = "\n".join([
         _zeile(index_html, "function _kontoJetzt(){"),
         _zeile(index_html, "function _istKioskRolle(r){"),
-        _block(index_html, "function _maPersDatenRolle(u){"),
-        _zeile(index_html, "const _MA_PERS_FELDER=["),
+        _block(index_html, "function _maSvAdrRolle(u){"),
         _block(index_html, "function _workersPersSchnitt(liste){"),
     ])
     js = r"""
 var ROLLE="",MID="";var localStorage={getItem:function(){return JSON.stringify({role:ROLLE,monteurId:MID});}};
 %s
-const L=[{id:"w1",n:"A",svnr:"S1",reisepass:"R1",gebDat:"2000-01-01",fsNr:"F1",stundensatz:40,fs:"B",tel:"1"},{id:"w2",n:"B",svnr:"S2",stundensatz:50,fs:"C"}];
+const L=[{id:"w1",n:"A",svnr:"S1",adresse:"A1",reisepass:"R1",gebDat:"2000-01-01",fsNr:"F1",stundensatz:40,fs:"B",tel:"1"},{id:"w2",n:"B",svnr:"S2",reisepass:"R2",gebDat:"1999-01-01",stundensatz:50,fs:"C"}];
 const out={};
-for(const [r,m] of [["admin",""],["lagerleitung",""],["monteur","w1"],["monteur",""],["lager_display","w1"]]){ROLLE=r;MID=m;out[r+"|"+m]=_workersPersSchnitt(L);}
+for(const [r,m] of [["admin",""],["lagerleitung",""],["projektleiter",""],["monteur","w1"],["monteur",""],["lager_display","w1"]]){ROLLE=r;MID=m;out[r+"|"+m]=_workersPersSchnitt(L);}
 out.unveraendert=L;
 console.log(JSON.stringify(out));
 """ % code
     o = _node(js)
-    assert o["admin|"][1]["svnr"] == "S2" and o["lagerleitung|"][1]["stundensatz"] == 50
+    assert o["admin|"][1]["svnr"] == "S2" and o["lagerleitung|"][1]["svnr"] == "S2" and o["projektleiter|"][1]["svnr"] == "S2"
     m = o["monteur|w1"]
-    assert m[0]["svnr"] == "S1"                                   # eigene Zeile bleibt
-    assert m[1]["svnr"] == "" and m[1]["stundensatz"] == 0 and m[1]["fs"] == "C" and m[1]["n"] == "B"
-    assert all(w["svnr"] == "" and w["stundensatz"] == 0 for w in o["monteur|"])
+    assert m[0]["svnr"] == "S1" and m[0]["adresse"] == "A1"       # eigene Zeile bleibt
+    assert m[1]["svnr"] == ""                                     # fremde SV-Nr. weg
+    # alle anderen Felder wie bisher
+    assert m[1]["reisepass"] == "R2" and m[1]["gebDat"] == "1999-01-01" and m[1]["stundensatz"] == 50 and m[1]["fs"] == "C"
+    assert all(w["svnr"] == "" for w in o["monteur|"])
     k = o["lager_display|w1"]
-    assert all(w["svnr"] == "" and w.get("reisepass", "") == "" and w["stundensatz"] == 0 for w in k)
-    assert k[0]["gebDat"] == "" and k[0]["fsNr"] == "" and k[0]["n"] == "A"
+    assert all(w["svnr"] == "" for w in k) and k[0]["adresse"] == ""
+    assert k[0]["reisepass"] == "R1" and k[0]["tel"] == "1" and k[0]["n"] == "A"   # Kiosk sonst unveraendert
+    assert "adresse" not in k[1]                                  # fehlendes Feld wird nicht erfunden
     assert o["unveraendert"][1]["svnr"] == "S2"                   # Eingabe nicht veraendert
 
 
@@ -355,28 +361,36 @@ def test_cache_pfad_schneidet(index_html):
 
 # ── 6. Mitarbeiter-Ansicht ──────────────────────────────────────────────────
 def test_mitarbeiter_ansicht_rechte(index_html):
-    assert "const _maPers=_maPersDatenRolle(curUser);" in index_html
-    assert ('const updMonteur=(id,f,v)=>{if(!isAdmin&&!(_maPers&&["svnr","reisepass","gebDat","fsNr"].indexOf(f)>=0))return;'
+    assert ('const updMonteur=(id,f,v)=>{if(!isAdmin&&!(_maSvAdrRolle(curUser)&&(f==="svnr"||f==="adresse")))return;'
             in index_html)
-    assert "if(!(isAdmin||_maPers) || (profilMode && _canSeeProfil)){" in index_html
-    assert '"FS-Nr."), _maPersDatenRolle(curUser)?React.createElement(\'input\', { value: selM.fsNr||""' in index_html
-    assert '"Geburtsdatum"), _maPersDatenRolle(curUser)?React.createElement(\'input\', { type: "date", value: selM.gebDat||""' in index_html
-    assert '"FS-Nr."), isAdmin?' not in index_html and '"Geburtsdatum"), isAdmin?' not in index_html
-    # eigenes Profil: nur Anzeige, kein Eingabefeld
-    assert '(meW&&meW.gebDat)?_pRow("Geburtsdatum",fdt(meW.gebDat)):null,(meW&&meW.svnr)?_pRow("SV-Nr.",meW.svnr):null' in index_html
+    # SV-Nr. nach neuer Regel
+    assert "\"SV-Nr.\"), _maSvAdrRolle(curUser)?React.createElement('input', { value: selM.svnr||\"\"" in index_html
+    assert "window._maskSVNR(selM.svnr,_maSvAdrRolle(curUser))" in index_html
+    assert "_maSvAdrRolle(curUser)&&React.createElement('div', {}, React.createElement('label', { htmlFor:\"lbl_monteurNew_svnr\"" in index_html
+    # alles andere wie bce7b9b
+    assert "if(!isAdmin || (profilMode && _canSeeProfil)){" in index_html
+    assert "\"Reisepass-Nr.\"), _maPersDatenRolle(curUser)?React.createElement('input', { value: selM.reisepass||\"\"" in index_html
+    assert "_maPersDatenRolle(curUser)&&React.createElement('div', {}, React.createElement('label', { htmlFor:\"lbl_monteurNew_reisepass\"" in index_html
+    assert '"FS-Nr."), isAdmin?React.createElement(\'input\', { value: selM.fsNr||""' in index_html
+    assert '"Geburtsdatum"), isAdmin?React.createElement(\'input\', { type: "date", value: selM.gebDat||""' in index_html
+    # eigenes Profil: SV-Nr. nur Anzeige; kein neues Geburtsdatum
+    assert 'meW?_pRow("FS-Nr.",meW.fsNr):null,(meW&&meW.svnr)?_pRow("SV-Nr.",meW.svnr):null' in index_html
+    assert '_pRow("Geburtsdatum"' not in index_html
 
 
 @needs_node
 @pytest.mark.parametrize("rolle,feld,erwartet", [
-    ("lagerleitung", "svnr", True), ("lagerleitung", "fsNr", True), ("lagerleitung", "gebDat", True),
-    ("lagerleitung", "n", False), ("lagerleitung", "r", False), ("lagerleitung", "tel", False),
-    ("projektleiter", "n", True), ("projektleiter", "svnr", True),
-    ("monteur", "svnr", False), ("lager_display", "svnr", False),
+    ("lagerleitung", "svnr", True), ("lagerleitung", "adresse", True),
+    ("lagerleitung", "reisepass", False), ("lagerleitung", "fsNr", False), ("lagerleitung", "gebDat", False),
+    ("lagerleitung", "n", False), ("lagerleitung", "tel", False),
+    ("projektleiter", "n", True), ("projektleiter", "svnr", True), ("projektleiter", "fsNr", True),
+    ("buero", "reisepass", True), ("admin", "gebDat", True),
+    ("monteur", "svnr", False), ("monteur", "n", False), ("lager_display", "svnr", False),
 ])
 def test_upd_monteur_gate(index_html, rolle, feld, erwartet):
     zeile = _zeile(index_html, "const updMonteur=(id,f,v)=>{")
-    js = _block(index_html, "function _maPersDatenRolle(u){") + "\n" + _block(index_html, "function _maStaffRolle(u){") + r"""
-const curUser={role:%s};const isAdmin=_maStaffRolle(curUser);const _maPers=_maPersDatenRolle(curUser);
+    js = _block(index_html, "function _maSvAdrRolle(u){") + "\n" + _block(index_html, "function _maStaffRolle(u){") + r"""
+const curUser={role:%s};const isAdmin=_maStaffRolle(curUser);
 let gesetzt=false,gepusht=[];const setMonteure=()=>{gesetzt=true;};const _wmTimer={current:{}};
 const SQ={push:x=>gepusht.push(x)};const setTimeout=f=>{f();return 1;};const clearTimeout=()=>{};
 %s
