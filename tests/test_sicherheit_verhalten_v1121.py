@@ -199,12 +199,12 @@ def _pruefe_detail(out):
         if role in STAFF_PERS:
             assert inputs == [sv, rp], o  # Klartext editierbar
             continue
-        if role in STAFF_SV:  # v3.9.1181 A6: SV-Nr. editierbar, Reisepass weiter maskiert
+        if role in STAFF_SV:  # v3.9.1181 A6: SV-Nr. editierbar | v3.9.1182 A6b (GF 28.12.): Reisepass sichtbar, aber nur lesen
             assert inputs == [sv], o
-            texte_ohne_input = " ".join(t["s"] for t in o["teile"] if t["art"] == "text")
-            assert not any(c.isdigit() for c in texte_ohne_input), o
             if rp:
-                assert rp not in alles and "P 4" not in alles and "•••••••" in sichtbar, o
+                assert rp in sichtbar and "•••••••" not in sichtbar, o
+            else:
+                assert "—" in sichtbar, o
             continue
         assert not any(t["art"] == "input" for t in o["teile"]), ("Nicht-Staff bekommt Eingabefeld", o)
         # keine Ziffer der SV-Nr. / Passnummer, kein Teil der Passnummer

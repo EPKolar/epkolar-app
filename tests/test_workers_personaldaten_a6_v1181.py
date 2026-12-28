@@ -24,11 +24,12 @@ import pytest
 NODE = shutil.which("node")
 needs_node = pytest.mark.skipif(not NODE, reason="node fehlt")
 
-GEMEINSAM = ["id", "name", "vorname", "role", "phone", "email", "fs", "geb_dat", "fs_nr", "reisepass", "stundensatz",
+# v3.9.1182 A6b (GF 28.12.2026): geb_dat, fs_nr, reisepass sehen wie svnr/adresse -> raus aus der gemeinsamen Liste
+GEMEINSAM = ["id", "name", "vorname", "role", "phone", "email", "fs", "stundensatz",
              "eintritt", "austritt", "nfc_uid", "notfallkontakt", "notizen", "active", "created_at", "updated_at"]
-PERS_APP = ["svnr", "adresse"]
+PERS_APP = ["svnr", "adresse", "geb_dat", "fs_nr", "reisepass"]
 PERS_DB = PERS_APP
-# _mapWorker liest diese Felder - alle (ausser svnr) muessen weiter fuer jede Rolle geladen werden
+# _mapWorker liest diese Felder - alle (ausser den gesperrten) muessen weiter fuer jede Rolle geladen werden
 MAPPER_DB = ["id", "name", "vorname", "role", "phone", "email", "fs", "geb_dat", "fs_nr", "reisepass", "eintritt",
              "austritt", "stundensatz"]
 BERECHTIGT = ["admin", "buero", "projektleiter", "lagerleitung"]
@@ -85,7 +86,7 @@ def test_spaltenlisten_genau(index_html):
     for c in PERS_DB:
         assert c not in GEMEINSAM
     for c in MAPPER_DB:
-        if c != "svnr":
+        if c not in PERS_APP:
             assert c in GEMEINSAM, c  # bisher per select=* geladen -> weiter geladen
 
 
@@ -224,7 +225,7 @@ async function _authRetry(f){return f();}
 function _fT(o){return o;} function _sbH(h){return h||{};}
 function _rlsLeer(l){return !!(l&&l.__rlsFehler);}
 function _antwort(st,body){return {ok:st>=200&&st<300,status:st,json:async()=>JSON.parse(body),text:async()=>body};}
-var ALLE=[{id:"w1",svnr:"S1",adresse:"A1",reisepass:"X"},{id:"w2",svnr:"S2",adresse:"A2"}];
+var ALLE=[{id:"w1",svnr:"S1",adresse:"A1",reisepass:"R1",geb_dat:"2000-01-01",fs_nr:"F1",notizen:"N"},{id:"w2",svnr:"S2",adresse:"A2",reisepass:"R2"}];
 async function fetch(url,o){
   anfragen.push(url);methoden.push((o&&o.method)||"GET");
   if(url.indexOf("/rpc/workers_personaldaten")>=0){if(S.pd==="netz")throw new Error("Failed to fetch");if(S.pd==="fehlt")return _antwort(404,'{"code":"PGRST202"}');if(S.pd==="verboten")return _antwort(403,'{"code":"42501"}');return _antwort(200,JSON.stringify(ALLE));}
@@ -250,7 +251,8 @@ def test_berechtigte_bekommen_alle_ueber_funktion_per_get(index_html, rolle):
     assert o["methoden"] == ["GET"]
     assert o["res"][0]["svnr"] == "S1" and o["res"][0]["adresse"] == "A1"
     assert o["res"][1]["svnr"] == "S2" and o["res"][1]["adresse"] == "A2"
-    assert "reisepass" not in o["res"][0]  # aus der Funktion werden nur svnr/adresse uebernommen
+    assert o["res"][0]["reisepass"] == "R1" and o["res"][0]["geb_dat"] == "2000-01-01" and o["res"][0]["fs_nr"] == "F1"  # v3.9.1182 A6b
+    assert "notizen" not in o["res"][0]  # aus der Funktion werden nur die fuenf gesperrten Felder uebernommen
 
 
 @needs_node
@@ -341,16 +343,19 @@ out.unveraendert=L;
 console.log(JSON.stringify(out));
 """ % code
     o = _node(js)
-    assert o["admin|"][1]["svnr"] == "S2" and o["lagerleitung|"][1]["svnr"] == "S2" and o["projektleiter|"][1]["svnr"] == "S2"
+    assert o["admin|"][1]["svnr"] == "S2" and o["projektleiter|"][1]["reisepass"] == "R2" and o["lagerleitung|"][1]["svnr"] == "S2" and o["projektleiter|"][1]["svnr"] == "S2"
     m = o["monteur|w1"]
     assert m[0]["svnr"] == "S1" and m[0]["adresse"] == "A1"       # eigene Zeile bleibt
     assert m[1]["svnr"] == ""                                     # fremde SV-Nr. weg
+    assert m[1]["reisepass"] == "" and m[1]["gebDat"] == ""       # v3.9.1182 A6b: auch Reisepass/Geburtsdatum
+    assert m[0]["reisepass"] == "R1" and m[0]["gebDat"] == "2000-01-01" and m[0]["fsNr"] == "F1"
     # alle anderen Felder wie bisher
-    assert m[1]["reisepass"] == "R2" and m[1]["gebDat"] == "1999-01-01" and m[1]["stundensatz"] == 50 and m[1]["fs"] == "C"
+    assert m[1]["stundensatz"] == 50 and m[1]["fs"] == "C"
     assert all(w["svnr"] == "" for w in o["monteur|"])
     k = o["lager_display|w1"]
     assert all(w["svnr"] == "" for w in k) and k[0]["adresse"] == ""
-    assert k[0]["reisepass"] == "R1" and k[0]["tel"] == "1" and k[0]["n"] == "A"   # Kiosk sonst unveraendert
+    assert k[0]["reisepass"] == "" and k[0]["gebDat"] == "" and k[0]["fsNr"] == ""  # v3.9.1182 A6b
+    assert k[0]["tel"] == "1" and k[0]["n"] == "A" and k[0]["fs"] == "B"   # Kiosk sonst unveraendert
     assert "adresse" not in k[1]                                  # fehlendes Feld wird nicht erfunden
     assert o["unveraendert"][1]["svnr"] == "S2"                   # Eingabe nicht veraendert
 
@@ -359,43 +364,4 @@ def test_cache_pfad_schneidet(index_html):
     assert "setMonteure(_workersPersSchnitt(mt.map(_mapWorker)));" in index_html
 
 
-# ── 6. Mitarbeiter-Ansicht ──────────────────────────────────────────────────
-def test_mitarbeiter_ansicht_rechte(index_html):
-    assert ('const updMonteur=(id,f,v)=>{if(!isAdmin&&!(_maSvAdrRolle(curUser)&&(f==="svnr"||f==="adresse")))return;'
-            in index_html)
-    # SV-Nr. nach neuer Regel
-    assert "\"SV-Nr.\"), _maSvAdrRolle(curUser)?React.createElement('input', { value: selM.svnr||\"\"" in index_html
-    assert "window._maskSVNR(selM.svnr,_maSvAdrRolle(curUser))" in index_html
-    assert "_maSvAdrRolle(curUser)&&React.createElement('div', {}, React.createElement('label', { htmlFor:\"lbl_monteurNew_svnr\"" in index_html
-    # alles andere wie bce7b9b
-    assert "if(!isAdmin || (profilMode && _canSeeProfil)){" in index_html
-    assert "\"Reisepass-Nr.\"), _maPersDatenRolle(curUser)?React.createElement('input', { value: selM.reisepass||\"\"" in index_html
-    assert "_maPersDatenRolle(curUser)&&React.createElement('div', {}, React.createElement('label', { htmlFor:\"lbl_monteurNew_reisepass\"" in index_html
-    assert '"FS-Nr."), isAdmin?React.createElement(\'input\', { value: selM.fsNr||""' in index_html
-    assert '"Geburtsdatum"), isAdmin?React.createElement(\'input\', { type: "date", value: selM.gebDat||""' in index_html
-    # eigenes Profil: SV-Nr. nur Anzeige; kein neues Geburtsdatum
-    assert 'meW?_pRow("FS-Nr.",meW.fsNr):null,(meW&&meW.svnr)?_pRow("SV-Nr.",meW.svnr):null' in index_html
-    assert '_pRow("Geburtsdatum"' not in index_html
-
-
-@needs_node
-@pytest.mark.parametrize("rolle,feld,erwartet", [
-    ("lagerleitung", "svnr", True), ("lagerleitung", "adresse", True),
-    ("lagerleitung", "reisepass", False), ("lagerleitung", "fsNr", False), ("lagerleitung", "gebDat", False),
-    ("lagerleitung", "n", False), ("lagerleitung", "tel", False),
-    ("projektleiter", "n", True), ("projektleiter", "svnr", True), ("projektleiter", "fsNr", True),
-    ("buero", "reisepass", True), ("admin", "gebDat", True),
-    ("monteur", "svnr", False), ("monteur", "n", False), ("lager_display", "svnr", False),
-])
-def test_upd_monteur_gate(index_html, rolle, feld, erwartet):
-    zeile = _zeile(index_html, "const updMonteur=(id,f,v)=>{")
-    js = _block(index_html, "function _maSvAdrRolle(u){") + "\n" + _block(index_html, "function _maStaffRolle(u){") + r"""
-const curUser={role:%s};const isAdmin=_maStaffRolle(curUser);
-let gesetzt=false,gepusht=[];const setMonteure=()=>{gesetzt=true;};const _wmTimer={current:{}};
-const SQ={push:x=>gepusht.push(x)};const setTimeout=f=>{f();return 1;};const clearTimeout=()=>{};
-%s
-updMonteur("w1",%s,"x");
-console.log(JSON.stringify({gesetzt:gesetzt,n:gepusht.length}));
-""" % (json.dumps(rolle), zeile, json.dumps(feld))
-    o = _node(js)
-    assert o == {"gesetzt": erwartet, "n": 1 if erwartet else 0}
+# ── 6. Mitarbeiter-Ansicht: siehe test_workers_personaldaten_a6b_v1182.py (Sehen/Aendern-Matrix je Rolle) ──

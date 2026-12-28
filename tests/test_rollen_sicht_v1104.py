@@ -220,7 +220,8 @@ def _ma_fehler(ma):
             f.append(feld + " Neu")
     if "window._maskSVNR(selM.svnr,_maSvAdrRolle(curUser))" not in ma:
         f.append("svnr Maske")
-    if "_maPersDatenRolle(curUser)?(selM.reisepass||" not in ma:
+    # v3.9.1182 A6b (GF 28.12.2026): Reisepass SEHEN wie SV-Nr. (_maSvAdrRolle), aendern weiter nur _maPersDatenRolle
+    if "_maSvAdrRolle(curUser)?(selM.reisepass||" not in ma:
         f.append("reisepass Maske")
     if "updMonteur(selM.id,\"tel\"" not in ma or "isAdmin?React.createElement('input', { value: selM.tel||\"\"" not in ma:
         f.append("Telefon nicht mehr wie vorher")
